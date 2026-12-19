@@ -8,9 +8,10 @@ AppVersion={#AppVersion}
 ; "PrivilegesRequired=lowest" ensures the installer doesn't require admin rights
 ; and defaults to a user-writable folder (Local AppData).
 PrivilegesRequired=lowest
-; Reuse the folder of a previous installation so updates are applied in place
-; instead of silently landing in a second, empty folder.
-DefaultDirName={code:GetPreviousInstallDir}
+; Upgrades reuse the folder of the previous installation (`UsePreviousAppDir`, which
+; defaults to yes) so an update is applied in place instead of silently landing in a
+; second, empty folder. `DisableDirPage=auto` then skips the directory page on upgrades.
+DefaultDirName={localappdata}\{#AppName}
 DefaultGroupName={#AppName}
 UninstallDisplayIcon={app}\Minify.exe
 Compression=lzma2
@@ -63,22 +64,6 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Minify.exe"; Tasks: desktopic
 Filename: "{app}\Minify.exe"; Description: "{cm:LaunchProgram,Dota2-Minify}"; Flags: nowait postinstall
 
 [Code]
-const
-  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppName}_is1';
-
-{ Returns the folder of an existing installation, or the default when this is a fresh install. }
-function GetPreviousInstallDir(Param: string): string;
-var
-  InstallLocation: string;
-begin
-  Result := ExpandConstant('{localappdata}\{#AppName}');
-  if RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', InstallLocation) then
-  begin
-    if (InstallLocation <> '') and DirExists(InstallLocation) then
-      Result := InstallLocation;
-  end;
-end;
-
 procedure DeleteUserData();
 var
   Path: string;
@@ -93,6 +78,8 @@ begin
   DelTree(Path, True, True, True);
   Path := ExpandConstant('{app}\mods');
   DelTree(Path, True, True, True);
+  { Backups left behind by installers that used to move the mods folder away. }
+  DelTree(ExpandConstant('{app}\mods_old_*'), False, True, True);
   Path := ExpandConstant('{app}\Source2Viewer-CLI.exe');
   DeleteFile(Path);
   Path := ExpandConstant('{app}\rg.exe');
@@ -107,6 +94,9 @@ begin
   begin
     { Runtime data is not removed by the uninstall log so that updates and repairs
       never wipe it. Ask before deleting it for good. }
+    { Never block an unattended uninstall, and never delete user data silently. }
+    if UninstallSilent then
+      Exit;
     Answer := MsgBox(
       'Do you also want to remove your mods, settings, logs and downloaded tools?' + #13#10 +
       'Choose No to keep them for a future reinstall.',
