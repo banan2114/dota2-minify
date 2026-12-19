@@ -18,6 +18,7 @@ BUILD_DIR = REPO_ROOT / "scripts" / "build"
 WEB_DIR = MINIFY_DIR / "ui" / "web"
 SPEC_FILE = REPO_ROOT / "scripts" / "Minify.spec"
 SCRIPTS_DIR = REPO_ROOT / "scripts"
+MODS_REPO_PREFIX = "Minify/mods"
 
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.append(str(SCRIPTS_DIR))
@@ -63,6 +64,85 @@ def link_or_copy(src: Path, dst: Path, use_symlink: bool) -> None:
     else:
         shutil.copy2(src, dst)
         log(f"Copied file: {src.relative_to(REPO_ROOT)} -> {dst.relative_to(REPO_ROOT)}")
+
+
+def git_listed_mods() -> set[str] | None:
+    """Repo-relative paths of `Minify/mods` files that belong to the repository.
+
+    Returns None when git is unavailable, in which case everything is packaged.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", MODS_REPO_PREFIX],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    if result.returncode != 0:
+        return None
+
+    return {path for path in result.stdout.split("\0") if path}
+
+
+def copy_mods(src: Path, dst: Path, use_symlink: bool) -> None:
+    """Packages only the mods that ship with the repository.
+
+    User-installed mods, `_`-prefixed helper folders and git-ignored files (custom
+    backgrounds, videos, fonts, user CSVs, ...) must never end up in the installer or
+    in the portable archive: they are stripped on the next update otherwise.
+    """
+    if not src.exists():
+        return
+
+    remove_existing(dst)
+    dst.mkdir(parents=True, exist_ok=True)
+
+    listed = git_listed_mods()
+    if listed is None:
+        log("Notice: git is unavailable, packaging every mod folder.")
+
+    for entry in sorted(src.iterdir(), key=lambda item: item.name.casefold()):
+        if entry.name.startswith((".", "_")):
+            continue
+
+        repo_path = f"{MODS_REPO_PREFIX}/{entry.name}"
+
+        if entry.is_file():
+            if listed is None or repo_path in listed:
+                link_or_copy(entry, dst / entry.name, use_symlink=use_symlink)
+            else:
+                log(f"Skipped non-repository mod file: {entry.name}")
+            continue
+
+        if not entry.is_dir():
+            continue
+
+        if listed is None:
+            link_or_copy(entry, dst / entry.name, use_symlink=use_symlink)
+            continue
+
+        prefix = f"{repo_path}/"
+        files = [path for path in listed if path.startswith(prefix)]
+        if not files:
+            log(f"Skipped non-repository mod: {entry.name}")
+            continue
+
+        if use_symlink:
+            link_or_copy(entry, dst / entry.name, use_symlink=True)
+            continue
+
+        for rel_file in files:
+            src_file = REPO_ROOT / rel_file
+            if not src_file.is_file():
+                continue
+            target = dst / Path(rel_file).relative_to(MODS_REPO_PREFIX)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_file, target)
+        log(f"Copied mod: {entry.name} ({len(files)} files)")
 
 
 def copy_plugins_selective(src_plugins: Path, dst_plugins: Path, use_symlink: bool) -> None:
@@ -247,10 +327,10 @@ def main() -> None:
 
     log("Packaging release assets into dist/Minify...")
 
-    if (MINIFY_DIR / "config").exists():
-        link_or_copy(MINIFY_DIR / "config", DIST_MINIFY_DIR / "config", use_symlink)
-
-    link_or_copy(MINIFY_DIR / "mods", DIST_MINIFY_DIR / "mods", use_symlink)
+    # Runtime state (config/, cache/, logs/, backup/) is user data: it is created by the
+    # app on first start and must never be shipped, otherwise a release built from a
+    # developer machine would overwrite the settings of everybody who updates.
+    copy_mods(MINIFY_DIR / "mods", DIST_MINIFY_DIR / "mods", use_symlink)
 
     if (MINIFY_DIR / "plugins").exists():
         if args.no_plugins:
