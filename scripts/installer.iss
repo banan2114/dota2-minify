@@ -42,6 +42,15 @@ Type: filesandordirs; Name: "{app}\vpk_build"
 Type: filesandordirs; Name: "{app}\vpk_replace"
 Type: filesandordirs; Name: "{app}\vpk_merge"
 
+[UninstallDelete]
+; Scratch artifacts left by a patch run or by "Create debug zip". They are not user
+; data, so they are removed unconditionally; everything the user owns is handled by
+; DeleteUserData() below and only after asking.
+Type: files; Name: "{app}\minify_debug_*.zip"
+Type: filesandordirs; Name: "{app}\vpk_build"
+Type: filesandordirs; Name: "{app}\vpk_replace"
+Type: filesandordirs; Name: "{app}\vpk_merge"
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startmenuicon"; Description: "Create a &Start Menu shortcut"; GroupDescription: "{cm:AdditionalIcons}"

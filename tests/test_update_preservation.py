@@ -112,7 +112,7 @@ def test_copy_mods_skips_user_content(tmp_path, monkeypatch):
     _make_mod(src / "Official", "official")
     (src / "Official" / "user_background.png").write_bytes(b"user")
     _make_mod(src / "Community Mod", "community")
-    _make_mod(src / "mods" / "_legacy_backup" / "mods_old_1" / "Dark Terrain", "legacy")
+    _make_mod(src / "_legacy_backup" / "mods_old_1" / "Dark Terrain", "legacy")
 
     monkeypatch.setattr(build, "REPO_ROOT", repo)
     monkeypatch.setattr(build, "git_listed_mods", lambda: {"Minify/mods/Official/manifest.json"})
