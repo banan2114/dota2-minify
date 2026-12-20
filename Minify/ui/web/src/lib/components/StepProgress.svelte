@@ -7,38 +7,47 @@
   /** The step list from `core.steps`, newest snapshot. */
   export let steps: PatchStep[] = [];
 
-  // The backend reports how long a step has been running at the moment it reports it.
-  // A running step would then sit on "0s" until the next event, so the component ticks
-  // on its own between events and restarts from the reported number when one arrives.
+  // A snapshot arrives when a step starts and when it ends, and no sooner: the time a
+  // step has been running is only worth anything if it keeps moving between the two, so
+  // the component ticks on its own and restarts from the number the backend sent.
+  // `now` is handed to the formatters in the template rather than read inside them:
+  // Svelte re-renders an expression when a variable the expression mentions changes, and
+  // a call to a function that reads `now` on its own is not a mention - which is how the
+  // running step sat on 0.0s for fifteen seconds.
   let now = Date.now();
   let receivedAt = Date.now();
   let timer: ReturnType<typeof setInterval> | undefined;
 
   $: receivedAt = steps.length ? Date.now() : receivedAt;
   $: running = steps.some((step) => step.state === "running");
-  $: if (running && timer === undefined) {
-    timer = setInterval(() => (now = Date.now()), 500);
-  } else if (!running && timer !== undefined) {
-    clearInterval(timer);
-    timer = undefined;
+  $: if (running) startTicking();
+  else stopTicking();
+
+  function startTicking() {
+    if (timer === undefined) timer = setInterval(() => (now = Date.now()), 500);
   }
 
-  onDestroy(() => {
-    if (timer !== undefined) clearInterval(timer);
-  });
+  function stopTicking() {
+    if (timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  }
+
+  onDestroy(stopTicking);
 
   $: visible = steps.some((step) => step.state !== "pending");
   $: current = steps.find((step) => step.state === "running");
   $: finished = steps.filter((step) => step.state === "done").length;
   $: total = steps.length ? steps[0].total : 0;
 
-  function seconds(step: PatchStep): number {
+  function seconds(step: PatchStep, at: number): number {
     if (step.state !== "running") return step.elapsed;
-    return step.elapsed + (now - receivedAt) / 1000;
+    return step.elapsed + (at - receivedAt) / 1000;
   }
 
-  function clock(step: PatchStep): string {
-    const value = Math.max(seconds(step), 0);
+  function clock(step: PatchStep, at: number): string {
+    const value = Math.max(seconds(step, at), 0);
     return value < 10 ? `${value.toFixed(1)}s` : `${Math.round(value)}s`;
   }
 
@@ -80,7 +89,7 @@
           </span>
           <span class="step-label">{label(step)}</span>
           {#if step.state === "running" || step.state === "done"}
-            <span class="step-time">{clock(step)}</span>
+            <span class="step-time">{clock(step, now)}</span>
           {/if}
         </li>
       {/each}

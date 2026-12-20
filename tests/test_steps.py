@@ -6,6 +6,7 @@ is over - that would leave the window spinning on a step forever.
 """
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -126,3 +127,23 @@ def test_every_step_has_a_label_in_every_locale(locale):
     missing = [f"step_{name}" for name in steps.STEPS if f"step_{name}" not in strings]
     assert not missing, f"{locale}: {missing}"
     assert "steps_progress" in strings
+
+
+def test_the_window_times_a_running_step_itself():
+    """The backend speaks when a step begins and when it ends, and not in between, so the
+    time under a running step has to move on its own.
+
+    It did not: the component kept a clock, but the template called `clock(step)` - a
+    function that reads the clock inside itself - and Svelte re-renders an expression only
+    when a variable the expression mentions changes. The timer updated a value nothing in
+    the template named, so the step sat on 0.0s for its whole fifteen seconds and jumped to
+    the real number when the snapshot for its end arrived.
+    """
+
+    component = ROOT / "Minify" / "ui" / "web" / "src" / "lib" / "components" / "StepProgress.svelte"
+    source = component.read_text(encoding="utf-8")
+    template = source[source.index("</script>") :]
+
+    assert "setInterval" in source, "nothing ticks between the two snapshots"
+    assert re.search(r"clock\(step, now\)", template), "the ticking value has to be named in the template"
+    assert not re.search(r"clock\(step\)", template)
