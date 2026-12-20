@@ -16,6 +16,19 @@ export interface Announcement {
   versions?: string[] | string;
 }
 
+/** What the last attempt to update reported, when it did not arrive. */
+export interface UpdateFailure {
+  version: string;
+  current: string;
+  summary: string;
+  /** The setup's exit code, "missing" when the download was gone, null if it never ran. */
+  exit_code: number | "missing" | null;
+  log: string;
+  /** The end of the setup's own log: where it writes why it stopped. */
+  tail: string[];
+  can_retry: boolean;
+}
+
 export interface UpdateInfo {
   version: string;
   currentVersion: string;

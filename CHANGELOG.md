@@ -5,6 +5,50 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.1] - 2026-12-19
+
+### Fixed
+
+- The update happens. It has never happened, and the first reason is one line: the
+  handover script waited for the old window with `tasklist | find`, and a pipe in a process
+  that has no console hangs. The app started that script detached, the script blocked on
+  its first command, and everything behind it - the setup, the exit code, the window coming
+  back - never ran. A cmd process that starts and does nothing is exactly what that looks
+  like from outside. The wait loop writes `tasklist` to a file in `%TEMP%` and searches the
+  file, and the script is started with a console of its own that nobody can see instead of
+  with none at all.
+- The exit code the setup returned was never written down. The line read
+  `echo exit=%result%>"...result"`, and a digit right before `>` is not text to `cmd`: it is
+  a redirect of handle 0, 1, 2 - here handle 0 or 5. The file was created empty every time
+  and the code went to a console that no longer existed, so a setup that failed and a setup
+  that never ran were indistinguishable. The redirect comes first now.
+- A setup that meets a file it cannot replace stops without asking when it is run silently,
+  and does not retry. The files it trips over here are ours - a second copy of the app, a
+  Source2Viewer a patch left behind - so the handover passes `/FORCECLOSEAPPLICATIONS`, and
+  `/DIR`, so the setup installs over the copy that is running rather than over whatever the
+  registry remembers. It also waits three seconds after `Minify.exe` disappears: a process
+  that has exited has not released its files at the instant the setup looks at them.
+- The setup is started with `call`, so a setup that is not an executable - a wrapper, or the
+  batch file the tests use in its place - returns here instead of taking the rest of the
+  script with it.
+
+### Added
+
+- When the update does not take, the window says so instead of quietly reappearing on the
+  old version: what the setup returned, the end of the setup's own log, which names the
+  actual reason ("Unable to close applications", "Access is denied"), and a button that runs
+  the same setup again with `/SILENT` instead of `/VERYSILENT`, where the dialog the setup
+  wants to show can be shown. The download is kept for that retry. A setup that never ran
+  and a download a temp cleaner removed are told apart from a setup that failed.
+
+### Tests
+
+- The handover runs for real, on Windows in CI: a batch file waiting for a real process
+  named `Minify.exe`, a stand-in installer that records that it ran, a failing one whose
+  exit code has to survive the trip into the result file, a missing one, the visible retry,
+  and the window coming back in every case. Compiling the setup and checking the strings it
+  is built from is what passed while the update did nothing.
+
 ## [3.3.0] - 2026-12-20
 
 ### Changed

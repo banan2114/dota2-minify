@@ -5,6 +5,8 @@ import { cleanVersion, compareVersions, isReleaseCandidate } from "./version";
 // offer an upstream release that silently drops the data-safety patch.
 export const GITHUB_RELEASES_URL = "https://api.github.com/repos/banan2114/dota2-minify/releases";
 const RELEASES_PAGE = "https://github.com/banan2114/dota2-minify/releases/tag";
+/** Where to send someone who has to update by hand. */
+export const LATEST_RELEASE_PAGE = "https://github.com/banan2114/dota2-minify/releases/latest";
 
 export async function getAppVersion(): Promise<string | null> {
   try {

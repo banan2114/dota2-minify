@@ -149,5 +149,14 @@
   "pak_verify_leftovers": "Temporary leftovers in the built pak: {0}",
   "pak_verify_unmarked": "The built pak is not marked as a Minify pak, its metadata is missing",
   "pak_verify_broken": "The built pak failed the self-check and was removed, nothing was installed: {0}",
-  "pak_verify_skipped": "The built pak could not be checked and was kept as is: {0}"
+  "pak_verify_skipped": "The built pak could not be checked and was kept as is: {0}",
+  "title_update_failed": "The update did not install",
+  "msg_update_failed": "Minify is still {0}; the update to {1} did not arrive. The setup's own log says why:",
+  "update_failed_exit": "The setup stopped with exit code {0}.",
+  "update_failed_unchanged": "The setup reported success, but Minify is still {0}.",
+  "update_failed_missing": "The downloaded setup was gone by the time it was needed.",
+  "update_failed_never_ran": "The setup never ran.",
+  "update_failed_log": "End of the setup log ({0}):",
+  "button_retry_update": "Run the setup again, with a window",
+  "button_open_releases": "Open the releases page"
 }

@@ -7,10 +7,11 @@
   import ModGrid from "./lib/components/ModGrid.svelte";
   import Terminal from "./lib/components/Terminal.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import type { DownloadItem, Announcement, UpdateInfo, PatchStatus, PatchStep } from "./lib/types";
+  import type { DownloadItem, Announcement, UpdateInfo, UpdateFailure, PatchStatus, PatchStep } from "./lib/types";
   import DownloadNotification from "./lib/components/DownloadNotification.svelte";
   import UninstallModal from "./lib/components/UninstallModal.svelte";
   import AnnouncementModal from "./lib/components/AnnouncementModal.svelte";
+  import UpdateFailureModal from "./lib/components/UpdateFailureModal.svelte";
   import UpdateModal from "./lib/components/UpdateModal.svelte";
   import WorkshopToolsDetectedModal from "./lib/components/WorkshopToolsDetectedModal.svelte";
   import WorkshopDownloadModal from "./lib/components/WorkshopDownloadModal.svelte";
@@ -19,7 +20,7 @@
   import PatchStatusBanner from "./lib/components/PatchStatusBanner.svelte";
   import StepProgress from "./lib/components/StepProgress.svelte";
   import { fetchPendingAnnouncements, markAnnouncementSeen } from "./lib/announcements";
-  import { checkForUpdates, ignoreUpdate, getAppVersion } from "./lib/updater";
+  import { checkForUpdates, ignoreUpdate, getAppVersion, LATEST_RELEASE_PAGE } from "./lib/updater";
 
   let activeTab: string = "mods";
   let pluginTabs: Array<{ id: string; name: string; entry_point?: string }> = [];
@@ -38,6 +39,8 @@
   let showAnnouncementModal = false;
   let pendingUpdate: UpdateInfo | null = null;
   let showUpdateModal = false;
+  let updateFailure: UpdateFailure | null = null;
+  let showUpdateFailureModal = false;
   let showWorkshopModal = false;
   let showWorkshopDownloadModal = false;
   let workshopModalData = null;
@@ -171,6 +174,48 @@
     }
   }
 
+  async function loadUpdateFailure() {
+    const api = window.pywebview?.api;
+    if (!api?.get_update_failure) return;
+    try {
+      const failure = await api.get_update_failure();
+      if (failure) {
+        updateFailure = failure;
+        showUpdateFailureModal = true;
+      }
+    } catch (err) {
+      console.error("Failed to read the last update:", err);
+    }
+  }
+
+  async function handleRetryUpdate() {
+    const api = window.pywebview?.api;
+    if (!api?.retry_update) return;
+    try {
+      const result = await api.retry_update();
+      if (!result?.success) {
+        await api.dismiss_update_failure?.();
+        showUpdateFailureModal = false;
+        // Without the downloaded setup there is nothing to run: the releases page is the
+        // only way left, and it opens where the user is already looking.
+        window.open(LATEST_RELEASE_PAGE, "_blank");
+      }
+    } catch (err) {
+      console.error("Failed to run the setup again:", err);
+    }
+  }
+
+  async function handleUpdateFailureDismiss() {
+    showUpdateFailureModal = false;
+    await window.pywebview?.api?.dismiss_update_failure?.();
+    if (pendingUpdate) showUpdateModal = true;
+    else await checkWorkshopDownload();
+  }
+
+  function handleUpdateFailureReleases() {
+    window.open(LATEST_RELEASE_PAGE, "_blank");
+  }
+
   async function loadPatchStatus(refresh: boolean = false) {
     const api = window.pywebview?.api;
     if (!api?.get_patch_status) return;
@@ -190,6 +235,7 @@
           checkWorkshopToolsAvailability(),
           checkLegacyMods(),
           loadPatchStatus(),
+          loadUpdateFailure(),
         ]);
       } finally {
         dismissLoader();
@@ -213,7 +259,9 @@
             });
             if (updateInfo) {
               pendingUpdate = updateInfo;
-              if (pendingAnnouncements.length === 0) {
+              // An update that did not install is answered by the failure modal, which
+              // carries the setup's own reason and a way to run it again.
+              if (pendingAnnouncements.length === 0 && !showUpdateFailureModal) {
                 showUpdateModal = true;
                 updateShown = true;
               }
@@ -643,6 +691,14 @@
     announcements={pendingAnnouncements}
     onDismiss={handleDismissAnnouncement}
     onClose={handleCloseAnnouncements}
+  />
+
+  <UpdateFailureModal
+    isOpen={showUpdateFailureModal}
+    failure={updateFailure}
+    onRetry={handleRetryUpdate}
+    onReleases={handleUpdateFailureReleases}
+    onDismiss={handleUpdateFailureDismiss}
   />
 
   <UpdateModal

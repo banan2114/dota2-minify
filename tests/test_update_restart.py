@@ -8,6 +8,8 @@ that it did not happen.
 """
 
 import os
+from pathlib import Path
+import re
 import subprocess
 
 import pytest
@@ -67,10 +69,56 @@ def test_the_app_is_started_after_the_setup_finished():
     assert install.index("MINIFY_UPDATE_INSTALLER") < install.index("MINIFY_UPDATE_APP")
 
 
+def test_the_setup_is_called_so_the_script_gets_control_back():
+    """`cmd` running a batch file from a batch file does not return: the rest of the script
+    goes with it. The setup is an executable today, but the step that records its exit code
+    and puts the window back is worth being certain about rather than dependent on the
+    extension of a download."""
+
+    script = update.restart_script()
+    install = script[script.index(":install") :]
+
+    assert 'call "%MINIFY_UPDATE_INSTALLER%"' in install
+
+
 def test_the_setup_exit_code_is_recorded():
     script = update.restart_script()
 
-    assert 'echo exit=%result%>"%MINIFY_UPDATE_RESULT%"' in script
+    assert "MINIFY_UPDATE_RESULT" in script
+
+
+def test_the_wait_loop_uses_a_file_and_not_a_pipe():
+    """`tasklist | find` is the obvious spelling and it hangs forever when the script runs
+    without a console, which is how the app starts it: the update stopped on its first
+    line, every time, and no window ever came back. A pipe in this script is a hang."""
+
+    script = update.restart_script()
+
+    assert "|" not in script
+    assert "tasklist" in script and "find " in script
+
+
+def test_the_script_is_started_with_a_hidden_console():
+    """`DETACHED_PROCESS` is the flag that looks right for a fire-and-forget script and is
+    the one that leaves console utilities with nothing to write to."""
+
+    source = Path(update.__file__).read_text(encoding="utf-8")
+
+    assert 'getattr(subprocess, "CREATE_NO_WINDOW", 0)' in source
+    assert 'getattr(subprocess, "DETACHED_PROCESS", 0)' not in source
+
+
+def test_the_exit_code_is_not_redirected_into_a_handle():
+    """`echo exit=%result%>file` puts a digit right before `>`: cmd reads `0>` or `5>` as a
+    redirect of handle 0 or 5, creates the file empty, and sends the text to the console.
+    The recorded exit code was never written - which is why every failure looked like a
+    setup that never ran."""
+
+    script = update.restart_script()
+
+    assert '>"%MINIFY_UPDATE_RESULT%" echo exit=%result%' in script
+    assert not re.search(r"%result%>", script)
+    assert not re.search(r"exit=[^\s]*>", script)
 
 
 def test_the_script_uses_crlf():
@@ -175,7 +223,7 @@ def test_a_setup_that_claimed_success_is_still_noticed(tmp_path):
 
     message = update.pending_update_failure(states, "3.1.0", str(tmp_path))
 
-    assert "still version 3.1.0" in message
+    assert "still 3.1.0" in message
 
 
 def test_the_running_file_is_the_one_to_start_again():

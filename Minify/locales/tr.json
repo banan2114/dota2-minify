@@ -149,5 +149,14 @@
   "pak_verify_leftovers": "Oluşturulan pakette geçici dosyalar kaldı: {0}",
   "pak_verify_unmarked": "Oluşturulan paket Minify paketi olarak işaretli değil, meta verileri eksik",
   "pak_verify_broken": "Oluşturulan paket öz denetimi geçemedi ve silindi, hiçbir şey yüklenmedi: {0}",
-  "pak_verify_skipped": "Oluşturulan paket denetlenemedi, olduğu gibi bırakıldı: {0}"
+  "pak_verify_skipped": "Oluşturulan paket denetlenemedi, olduğu gibi bırakıldı: {0}",
+  "title_update_failed": "Güncelleme kurulmadı",
+  "msg_update_failed": "Minify hâlâ {0}; {1} sürümüne güncelleme gelmedi. Kurulumun kendi günlüğü nedenini yazıyor:",
+  "update_failed_exit": "Kurulum {0} çıkış koduyla durdu.",
+  "update_failed_unchanged": "Kurulum başarılı olduğunu bildirdi, ama Minify hâlâ {0}.",
+  "update_failed_missing": "İndirilen kurulum gerektiğinde yerinde değildi.",
+  "update_failed_never_ran": "Kurulum hiç çalışmadı.",
+  "update_failed_log": "Kurulum günlüğünün sonu ({0}):",
+  "button_retry_update": "Kurulumu penceresiyle çalıştır",
+  "button_open_releases": "Sürümler sayfasını aç"
 }

@@ -149,5 +149,14 @@
   "pak_verify_leftovers": "Quedaron archivos temporales en el paquete generado: {0}",
   "pak_verify_unmarked": "El paquete generado no está marcado como paquete de Minify, faltan sus metadatos",
   "pak_verify_broken": "El paquete generado no pasó la autocomprobación y se eliminó, no se instaló nada: {0}",
-  "pak_verify_skipped": "No se pudo comprobar el paquete generado y se dejó tal cual: {0}"
+  "pak_verify_skipped": "No se pudo comprobar el paquete generado y se dejó tal cual: {0}",
+  "title_update_failed": "La actualización no se instaló",
+  "msg_update_failed": "Minify sigue siendo {0}; la actualización a {1} no llegó. El registro del instalador dice por qué:",
+  "update_failed_exit": "El instalador se detuvo con el código de salida {0}.",
+  "update_failed_unchanged": "El instalador informó de un éxito, pero Minify sigue siendo {0}.",
+  "update_failed_missing": "El instalador descargado ya no estaba cuando hizo falta.",
+  "update_failed_never_ran": "El instalador nunca llegó a ejecutarse.",
+  "update_failed_log": "Final del registro del instalador ({0}):",
+  "button_retry_update": "Ejecutar el instalador con ventana",
+  "button_open_releases": "Abrir la página de versiones"
 }

@@ -28,35 +28,88 @@ class Api:
         self.config_service = ConfigService()
         self.plugin_service = PluginService()
         self.dialog_service = DialogService()
-        self._report_interrupted_update()
+        self.update_failure = self._report_interrupted_update()
 
-    def _report_interrupted_update(self) -> None:
-        """Says so when the update that closed the app last time did not install.
+    def _report_interrupted_update(self) -> Optional[Dict[str, Any]]:
+        """What to say about an update that closed the app and did not come back.
 
         The updater writes a marker before the window closes and the installer takes
         over. Running the version that was supposed to be replaced means the handover
-        did not happen, and the log next to the marker is the only record of why.
+        did not happen - and this time it is not left to a line in the terminal that
+        nobody reads while the window is opening: the report goes to the window as well,
+        with the end of the setup's log, which is where the reason is written.
         """
         try:
             states = utils.read_states()
             marker = states.get("pending_update")
             if not isinstance(marker, dict):
-                return
+                return None
             if update.update_arrived(marker, base.VERSION):
                 utils.write_states("pending_update", None)
-                return
-            if marker.get("reported"):
-                return
-            message = update.pending_update_failure(states, base.VERSION, base.logs_dir)
+                return None
+            report = update.update_failure(states, base.VERSION, base.logs_dir)
         except Exception:
-            return
+            return None
 
-        if message:
-            output.add_text(message, msg_type="warning")
-            # Said once: a start that follows a failed attempt should not turn into a
-            # warning on every start until the user updates.
+        if report is None:
+            return None
+
+        # Said once: a start that follows a failed attempt should not turn into the same
+        # dialog on every start until the user does something about it.
+        if not marker.get("reported"):
+            output.add_text(
+                update.pending_update_failure(states, base.VERSION, base.logs_dir) or "", msg_type="warning"
+            )
             marker["reported"] = True
-            utils.write_states("pending_update", marker)
+            try:
+                utils.write_states("pending_update", marker)
+            except Exception:
+                pass
+        return report
+
+    def get_update_failure(self) -> Optional[Dict[str, Any]]:
+        """The report the window shows once, or None."""
+        return self.update_failure
+
+    def dismiss_update_failure(self) -> bool:
+        self.update_failure = None
+        return True
+
+    def retry_update(self) -> Dict[str, Any]:
+        """Runs the downloaded setup again, this time where its window can be seen.
+
+        The same handover as before - wait for this process, install, come back - with
+        `/SILENT` instead of `/VERYSILENT`: the user sees the setup working, and if it
+        stops they see the dialog that says why. A silent attempt has nowhere to put that
+        dialog, which is how a failed update ends up looking like no update at all.
+        """
+        report = self.update_failure or {}
+        installer = str(report.get("installer") or "")
+        if not installer or not os.path.exists(installer):
+            return {"success": False, "error": "missing"}
+
+        from core import log
+
+        try:
+            app_exe = update.current_app_executable()
+            log_file = update.launch_restart(
+                installer=installer,
+                app_exe=app_exe,
+                logs_dir=base.logs_dir,
+                install_dir=os.path.dirname(app_exe),
+                visible=True,
+            )
+            marker = update.update_marker(installer, log_file, installer)
+            if marker:
+                utils.write_states("pending_update", marker)
+        except Exception as e:
+            log.write_crashlog(f"Failed to run the setup again: {e}")
+            return {"success": False, "error": str(e)}
+
+        self.update_failure = None
+        # Nothing left to do here, and the setup is waiting for this process to end.
+        threading.Timer(0.4, lambda: os._exit(0)).start()
+        return {"success": True}
 
     def set_window(self, window: Any) -> None:
         self.patch_service.set_window(window)
@@ -217,10 +270,12 @@ class Api:
             # gone, installs silently, records what the setup returned and starts the
             # app again - the window the user is looking at now is about to disappear.
             try:
+                app_exe = update.current_app_executable()
                 log_file = update.launch_restart(
                     installer=installer_path,
-                    app_exe=update.current_app_executable(),
+                    app_exe=app_exe,
                     logs_dir=base.logs_dir,
+                    install_dir=os.path.dirname(app_exe),
                 )
             except Exception as e:
                 log.write_crashlog(f"Failed to launch installer: {e}")
@@ -234,7 +289,7 @@ class Api:
                 output.emit_download_progress("app-update", installer_name, size, size, "error", str(e))
                 return
 
-            marker = update.update_marker(clean_url, log_file)
+            marker = update.update_marker(clean_url, log_file, installer_path)
             if marker:
                 utils.write_states("pending_update", marker)
 
