@@ -16,6 +16,7 @@
     plugin?: string | null;
     force?: boolean;
     advanced?: boolean;
+    info?: string;
     items?: Array<string | { value: string; label: string }>;
     var_type?: "int" | "float";
     step?: number;
@@ -156,6 +157,11 @@
     return item.key ? $t(`setting_${item.key}`) : "";
   };
 
+  function getSettingInfo(item: SettingItem): string {
+    if (!item.info) return "";
+    return item.info.startsWith("&") ? $t(item.info) : item.info;
+  }
+
   $: sections = (() => {
     const map = new Map<string, SettingItem[]>();
     for (const item of schema) {
@@ -206,10 +212,24 @@
                   on:change={(e) => updateSetting(item, e.currentTarget.checked)}
                 />
                 <span class="setting-text">{getSettingLabel(item)}</span>
+                {#if item.info}
+                  <span class="info-wrap">
+                    <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                    <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                  </span>
+                {/if}
               </label>
             {:else if item.type === "inputbox" || item.type === "text"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <input
                   type="text"
                   class="setting-input"
@@ -219,7 +239,15 @@
               </div>
             {:else if item.type === "combo"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <select
                   class="setting-select"
                   value={getItemValue(item, values) ?? ""}
@@ -236,7 +264,15 @@
               </div>
             {:else if item.type === "number"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <input
                   type="number"
                   class="setting-input setting-number"
@@ -255,7 +291,15 @@
               </div>
             {:else if item.type === "slider"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <div class="slider-group">
                   <input
                     type="range"
@@ -277,7 +321,15 @@
               </div>
             {:else if item.type === "color"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <div class="color-picker-group">
                   <input
                     type="color"
@@ -295,7 +347,15 @@
               </div>
             {:else if item.type === "list"}
               <div class="setting-item-col">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <div class="list-container">
                   {#each getListValue(item, values) as entry, idx}
                     <div class="list-entry-row">
@@ -328,7 +388,15 @@
               </div>
             {:else if item.type === "button"}
               <div class="setting-item-row">
-                <span class="setting-label">{getSettingLabel(item)}</span>
+                <span class="setting-label">
+                  {getSettingLabel(item)}
+                  {#if item.info}
+                    <span class="info-wrap">
+                      <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                      <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                    </span>
+                  {/if}
+                </span>
                 <button class="btn-action" on:click={() => runModFunction(item)}> Run Function </button>
               </div>
             {/if}
@@ -346,10 +414,24 @@
                         on:change={(e) => updateSetting(item, e.currentTarget.checked)}
                       />
                       <span class="setting-text">{getSettingLabel(item)}</span>
+                      {#if item.info}
+                        <span class="info-wrap">
+                          <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                          <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                        </span>
+                      {/if}
                     </label>
                   {:else if item.type === "combo"}
                     <div class="setting-item-row">
-                      <span class="setting-label">{getSettingLabel(item)}</span>
+                      <span class="setting-label">
+                        {getSettingLabel(item)}
+                        {#if item.info}
+                          <span class="info-wrap">
+                            <button type="button" class="info-icon" aria-label={getSettingInfo(item)}>i</button>
+                            <span class="info-tooltip" role="tooltip">{getSettingInfo(item)}</span>
+                          </span>
+                        {/if}
+                      </span>
                       <select
                         class="setting-select"
                         value={getItemValue(item, values) ?? ""}
@@ -381,8 +463,8 @@
     flex-direction: column;
     height: 100%;
     overflow: hidden;
-    background: var(--bg-primary, #fff);
-    color: var(--text-primary, #000);
+    background: var(--bg-primary);
+    color: var(--text-primary);
   }
 
   .settings-toolbar {
@@ -391,7 +473,7 @@
     justify-content: space-between;
     height: 38px;
     padding: 0 8px;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
     font-size: 13px;
     box-sizing: border-box;
   }
@@ -403,7 +485,7 @@
 
   .toolbar-title h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: bold;
     line-height: 1;
     display: flex;
@@ -422,9 +504,9 @@
     justify-content: center;
     height: 24px;
     padding: 0 8px;
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    border: 1px solid var(--btn-border);
     font-size: 12px;
     line-height: 1;
     cursor: pointer;
@@ -432,13 +514,13 @@
   }
 
   .btn-refresh:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-refresh:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .settings-body {
@@ -454,8 +536,8 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-primary, #fff);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
     padding: 10px;
   }
 
@@ -463,7 +545,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
     padding-bottom: 4px;
   }
 
@@ -476,22 +558,22 @@
   }
 
   .btn-reset {
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    border: 1px solid var(--btn-border);
     padding: 1px 6px;
     font-size: 11px;
     cursor: pointer;
   }
 
   .btn-reset:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-reset:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .section-content {
@@ -501,7 +583,7 @@
   }
 
   .advanced-settings {
-    border-top: 1px solid var(--border-color, #000);
+    border-top: 1px solid var(--border-color);
     padding-top: 8px;
   }
 
@@ -543,12 +625,72 @@
 
   .setting-label {
     font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .info-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .info-icon {
+    display: inline-flex;
+    padding: 0;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--btn-border);
+    border-radius: 50%;
+    font-size: 10px;
+    line-height: 1;
+    font-style: italic;
+    font-family: serif;
+    color: var(--text-secondary);
+    background: var(--btn-bg);
+    cursor: help;
+    user-select: none;
+  }
+
+  .info-wrap:hover .info-icon,
+  .info-wrap:focus-within .info-icon {
+    background: var(--btn-hover-bg);
+    color: var(--text-primary);
+  }
+
+  .info-tooltip {
+    display: none;
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 6px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 260px;
+    padding: 6px 8px;
+    font-size: 11px;
+    line-height: 1.35;
+    color: var(--text-primary);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
+    box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
+    z-index: 20;
+    pointer-events: none;
+    white-space: normal;
+  }
+
+  .info-wrap:hover .info-tooltip,
+  .info-wrap:focus-within .info-tooltip {
+    display: block;
   }
 
   .setting-input {
-    background: var(--input-bg, #fff);
-    color: var(--input-text, #000);
-    border: 1px solid var(--input-border, #000);
+    background: var(--input-bg);
+    color: var(--input-text);
+    border: 1px solid var(--input-border);
     padding: 3px 6px;
     font-size: 13px;
     flex: 1;
@@ -560,9 +702,9 @@
   }
 
   .setting-select {
-    background: var(--input-bg, #fff);
-    color: var(--input-text, #000);
-    border: 1px solid var(--input-border, #000);
+    background: var(--input-bg);
+    color: var(--input-text);
+    border: 1px solid var(--input-border);
     padding: 3px 6px;
     font-size: 13px;
     max-width: 280px;
@@ -600,7 +742,7 @@
     width: 28px;
     height: 24px;
     padding: 0;
-    border: 1px solid var(--input-border, #000);
+    border: 1px solid var(--input-border);
     background: none;
     cursor: pointer;
   }
@@ -613,7 +755,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
     padding: 6px;
   }
 
@@ -626,9 +768,9 @@
 
   .btn-sm,
   .btn-action {
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    border: 1px solid var(--btn-border);
     padding: 2px 8px;
     font-size: 12px;
     cursor: pointer;
@@ -636,13 +778,13 @@
 
   .btn-sm:hover,
   .btn-action:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-sm:active,
   .btn-action:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 </style>

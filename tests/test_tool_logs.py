@@ -51,9 +51,20 @@ def test_resourcecompiler_writes_combined_log_and_validates():
     result = MagicMock(returncode=0, stdout=b"stderr warning\nOK: 1 compiled, 0 failed, 0 skipped\n")
     with (
         mock_patch.object(helper.base, "log_rescomp", "resourcecompiler-test.log"),
-        mock_patch("helper.subprocess.run", return_value=result),
+        mock_patch("helper.cancel.run", return_value=result),
         mock_patch("builtins.open", mock_open := MagicMock()),
     ):
         helper.compile()
 
     mock_open.return_value.__enter__.return_value.write.assert_called_once_with(result.stdout)
+
+
+def test_image_reference_xml_lists_every_image():
+    expected = (
+        '<root>\n    <Panel class="AddonLoadingRoot">\n'
+        + '\t\t\t<Image src="file://a.png" />\n\t\t\t<Image src="file://b/c.png" />'
+        + "\n    </Panel>\n</root>\n"
+    )
+
+    assert helper.create_img_ref_xml(["a.png", "b/c.png"]) == expected
+    assert helper.create_img_ref_xml([]) == ('<root>\n    <Panel class="AddonLoadingRoot">\n\n    </Panel>\n</root>\n')

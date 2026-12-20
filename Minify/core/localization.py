@@ -4,11 +4,20 @@ import os
 
 import jsonc
 
-from core import base, config, utils
+from core import base, config, log, utils
 
 locale = ""
 localization_dict = {}
 localizations = []
+
+# Native names, so the language picker does not show bare codes like "es".
+LANGUAGE_NAMES = {
+    "en": "English",
+    "es": "Español",
+    "ru": "Русский",
+    "tr": "Türkçe",
+    "uk": "Українська",
+}
 
 
 def _load_dict(locales_dir: str, lang: str = "en") -> dict:
@@ -16,40 +25,35 @@ def _load_dict(locales_dir: str, lang: str = "en") -> dict:
         return {}
     result = {}
     # 1. Base English fallback
-    en_file = os.path.join(locales_dir, "en.json")
-    if os.path.isfile(en_file):
-        try:
-            with utils.open_utf8(en_file) as f:
-                data = jsonc.load(f)
-            if isinstance(data, dict):
-                result.update(data)
-        except Exception:
-            pass
+    result.update(_read_locale_file(os.path.join(locales_dir, "en.json")))
 
     # 2. Overlay target language
     lang = (lang or "en").lower()
     if lang != "en":
-        target_file = os.path.join(locales_dir, f"{lang}.json")
-        if os.path.isfile(target_file):
-            try:
-                with utils.open_utf8(target_file) as f:
-                    data = jsonc.load(f)
-                if isinstance(data, dict):
-                    result.update(data)
-            except Exception:
-                pass
+        result.update(_read_locale_file(os.path.join(locales_dir, f"{lang}.json")))
 
     return result
 
 
+def _read_locale_file(path: str) -> dict:
+    """One locale file, with a broken file reported instead of silently turning English."""
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with utils.open_utf8(path) as file:
+            data = jsonc.load(file)
+    except Exception as error:
+        log.write_warning(f"Could not read the locale file {os.path.basename(path)}: {error}")
+        return {}
+    if not isinstance(data, dict):
+        log.write_warning(f"The locale file {os.path.basename(path)} is not an object of strings.")
+        return {}
+    return data
+
+
 def _merge_plugin_localizations(target_dict: dict, lang: str = "en"):
-    plugins_dir = getattr(base, "plugins_dir", None)
-    if not plugins_dir or not os.path.isdir(plugins_dir):
-        return
-    for plugin_folder in sorted(os.listdir(plugins_dir)):
-        p_locales = os.path.join(plugins_dir, plugin_folder, "locales")
-        if os.path.isdir(p_locales):
-            target_dict.update(_load_dict(p_locales, lang))
+    for locales_dir in _plugin_locale_dirs():
+        target_dict.update(_load_dict(locales_dir, lang))
 
 
 def load_headless():
@@ -60,26 +64,39 @@ def load_headless():
     _merge_plugin_localizations(localization_dict, locale)
 
 
-def get_available() -> list[str]:
-    global localizations
-    langs = set()
-    if getattr(base, "locales_dir", None) and os.path.isdir(base.locales_dir):
-        for fname in os.listdir(base.locales_dir):
-            if fname.endswith(".json"):
-                langs.add(fname[:-5].lower())
+def _languages_in(locales_dir: str) -> set[str]:
+    """Language codes found in one `locales` folder, taken from the file names."""
+    if not locales_dir or not os.path.isdir(locales_dir):
+        return set()
+    return {name[:-5].lower() for name in os.listdir(locales_dir) if name.endswith(".json") and len(name) > 5}
 
+
+def _plugin_locale_dirs() -> list[str]:
     plugins_dir = getattr(base, "plugins_dir", None)
-    if plugins_dir and os.path.isdir(plugins_dir):
-        for plugin_folder in sorted(os.listdir(plugins_dir)):
-            p_loc = os.path.join(plugins_dir, plugin_folder, "locales")
-            if os.path.isdir(p_loc):
-                for fname in os.listdir(p_loc):
-                    if fname.endswith(".json"):
-                        langs.add(fname[:-5].lower())
+    if not plugins_dir or not os.path.isdir(plugins_dir):
+        return []
+    return [
+        os.path.join(plugins_dir, plugin, "locales")
+        for plugin in sorted(os.listdir(plugins_dir))
+        if os.path.isdir(os.path.join(plugins_dir, plugin, "locales"))
+    ]
 
-    sorted_langs = sorted(l for l in langs if l != "en")
-    localizations = ["en"] + sorted_langs if "en" in langs else sorted_langs
+
+def get_available() -> list[str]:
+    """Every language the interface can show, English first, then the rest by code."""
+    global localizations
+    langs = _languages_in(getattr(base, "locales_dir", ""))
+    for locales_dir in _plugin_locale_dirs():
+        langs |= _languages_in(locales_dir)
+
+    rest = sorted(lang for lang in langs if lang != "en")
+    localizations = ["en", *rest] if "en" in langs else rest
     return localizations
+
+
+def get_language_choices() -> list[dict[str, str]]:
+    """Available languages as picker entries: the code stays the value, the label is native."""
+    return [{"value": lang, "label": LANGUAGE_NAMES.get(lang, lang.upper())} for lang in get_available()]
 
 
 def get_for_locale(lang: str = "en") -> dict:
@@ -93,8 +110,7 @@ def get_for_plugin(plugin_id: str, lang: str = "en") -> dict:
     plugins_dir = getattr(base, "plugins_dir", None)
     if not plugins_dir:
         return {}
-    p_locales = os.path.join(plugins_dir, plugin_id, "locales")
-    return _load_dict(p_locales, (lang or "en").lower())
+    return _load_dict(os.path.join(plugins_dir, plugin_id, "locales"), (lang or "en").lower())
 
 
 def parse_notes_for_locale(notes_text: str, lang: str = "en") -> str:

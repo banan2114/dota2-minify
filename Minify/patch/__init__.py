@@ -4,7 +4,6 @@ import os
 import shutil
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import jsonc
@@ -15,7 +14,7 @@ import vpk
 
 import conditions
 import helper
-from core import base, config, constants, fs, log, mods_shared, output, registry, steam, utils
+from core import base, cancel, config, constants, fs, log, mods_shared, output, parallel, registry, steam, timing, utils
 
 from patch import (
     blacklist,
@@ -24,7 +23,7 @@ from patch import (
     remap_processor,
     replacer,
     styling,
-    unins,
+    unins,  # noqa: F401  (reached as patch.unins by the interface and the uninstaller)
     validators,
     vpk_utils,
     xml_utils,
@@ -35,6 +34,8 @@ dota_version_changed = False
 
 def patcher(number: int = 66, mods_string: Optional[str] = None):
     global dota_version_changed
+
+    cancel.reset()
 
     if conditions.is_dota_running("&close_dota_terminal", "warning"):
         return
@@ -95,11 +96,9 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             with utils.open_utf8(base.dota_steam_inf_cache) as f:
                 cached_dota_version = f.read()
 
+        # The cache is written where the data it guards gets refreshed: a cancelled or
+        # crashed run must not leave a version stamp that hides stale contents next time.
         dota_version_changed = current_dota_version != cached_dota_version
-
-        if dota_version_changed and current_dota_version:
-            with utils.open_utf8(base.dota_steam_inf_cache, "w") as f:
-                f.write(current_dota_version)
 
         dota_pak_contents = vpk.open(constants.dota_game_pak_path)
         dota_extracts = []
@@ -147,22 +146,14 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 return mod_name in explicit_mods_set
             return always or mods_shared.get_state(mod_name)
 
-        conflicts_found = {}
-        for conflict_dict in constants.mod_conflicts_list:
-            for conflict_mod, conflicts in conflict_dict.items():
-                if conflict_mod in mod_list and is_mod_active(conflict_mod):
-                    active_conflicts = []
-                    for conflicting_mod in conflicts:
-                        if conflicting_mod in mod_list and is_mod_active(conflicting_mod):
-                            active_conflicts.append(conflicting_mod)
-                    if active_conflicts:
-                        conflicts_found[conflict_mod] = active_conflicts
+        conflicts_found = mods_shared.find_conflicts(is_mod_active, mod_list)
 
         if conflicts_found:
             output.add_text("&conflicts_detected", msg_type="error")
             for conflict_mod, active_conflicts in conflicts_found.items():
                 output.add_text(f"{conflict_mod} -> {', '.join(active_conflicts)}", msg_type="error")
             return
+        cancel.checkpoint()
         # ---------------------------------- PRE-BUILD ------------------------------- #
         # ------------------------- Dump Base VPK Mods (Layer 1) --------------------- #
         # ---------------------------------------------------------------------------- #
@@ -188,6 +179,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         game_contents_file_init = False
         for folder in mod_list:
+            cancel.checkpoint()
             mod_path = os.path.join(base.mods_dir, folder)
             mod_cfg = manifest_utils.get_mod(mod_path)
             always = mod_cfg.get("always", False)
@@ -237,6 +229,9 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                             with utils.open_utf8(gamepakcontents_path, "w") as file:
                                 for filepath in dota_pak_contents:
                                     file.write(filepath + "\n")
+                            if current_dota_version:
+                                with utils.open_utf8(base.dota_steam_inf_cache, "w") as file:
+                                    file.write(current_dota_version)
                         game_contents_file_init = True
 
                     # ------------------------------- blacklist.txt ------------------------------ #
@@ -296,6 +291,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             # ---------------------------------- STEP 2 ---------------------------------- #
             # ------------------- Decompile all files to "build" folder ------------------ #
             # ---------------------------------------------------------------------------- #
+            cancel.checkpoint()
             output.add_text("&decompiling_terminal")
 
             with open(base.log_s2v, "wb") as file:
@@ -305,7 +301,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 ):
                     if not extracts:
                         continue
-                    res = subprocess.run(
+                    res = cancel.run(
                         [
                             constants.s2v_exec_path,
                             "--input",
@@ -323,13 +319,13 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     file.write(res.stdout)
                     validators.source2viewer(res.returncode, res.stdout)
 
-            with ThreadPoolExecutor() as executor:
-                xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
-                executor.map(lambda p: xml_utils.apply_modifications(*p), xml_mod_args)
+            xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
+            parallel.run_parallel(lambda args: xml_utils.apply_modifications(*args), xml_mod_args, "XML changes")
             helper.bulk_exec_script("after_decompile", mods=script_mods)
             # ---------------------------------- STEP 3 ---------------------------------- #
             # ---------------------------- CSS resourcecompile --------------------------- #
             # ---------------------------------------------------------------------------- #
+            cancel.checkpoint()
             output.add_text("&compiling_resource_terminal")
             styles_by_file = {}
             for path, style in styling_dictionary.values():
@@ -339,8 +335,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     styles_by_file[css_file_path] = []
                 styles_by_file[css_file_path].append(style)
 
-            with ThreadPoolExecutor() as executor:
-                executor.map(styling.apply_styles_to_file, styles_by_file.items())
+            parallel.run_parallel(styling.apply_styles_to_file, styles_by_file.items(), "Styling")
 
             shutil.copytree(
                 base.build_dir,
@@ -348,13 +343,14 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 dirs_exist_ok=True,
             )
 
-            helper.compile()
+            with timing.phase("resourcecompiler"):
+                helper.compile()
         helper.bulk_exec_script("after_recompile", mods=script_mods)
 
+        cancel.checkpoint()
         if replacer_source_extracts:
             vpk_utils.extract(dota_pak_contents, replacer_source_extracts, base.replace_dir)
-            with ThreadPoolExecutor() as executor:
-                executor.map(replacer.process_replacer, replacer_targets)
+            parallel.run_parallel(replacer.process_replacer, replacer_targets, "Replacing")
 
         # ---------------------------------- STEP 4 ---------------------------------- #
         # ------------------------ Run Plugin Override Hooks ------------------------- #
@@ -367,15 +363,18 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # -------- Create VPK from game folder and save into Minify directory -------- #
         # ---------------------------------------------------------------------------- #
 
-        vpk_utils.dump_metadata(constants.minify_dota_compile_output_path)
+        cancel.checkpoint()
+        if explicit_mods is None:
+            vpk_utils.dump_metadata(constants.minify_dota_compile_output_path)
 
         fs.create_dirs(helper.output_path)
         output.add_text("&compiling_terminal")
-        vpk_utils.pack(
-            constants.minify_dota_compile_output_path,
-            os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk"),
-            chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
-        )
+        with timing.phase("vpk pack"):
+            vpk_utils.pack(
+                constants.minify_dota_compile_output_path,
+                os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk"),
+                chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
+            )
 
         # ---------------------------------- STEP 7 ---------------------------------- #
         # -------------------------- Clean paths and inform -------------------------- #
@@ -396,32 +395,33 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
 
             if launch_needs_fix or prelaunch_needs_fix:
-                if base.is_win:
-                    fs.open_thing(steam.steam_executable_path, "-exitsteam")
-                else:
-                    subprocess.Popen(
-                        ["bash", "-c", "steam -exitsteam"],
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
+                steam_name = os.path.basename(steam.steam_executable_path)
+                steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
 
-                steam_close_retries = 0
-                while any(
-                    p.info.get("name") == os.path.basename(steam.steam_executable_path)
-                    for p in psutil.process_iter(attrs=["name"])
-                ):
-                    if steam_close_retries >= 3:
-                        output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
-                        break
-                    output.add_text("&waiting_steam_to_close", indent=True)
-                    time.sleep(2)
-                    steam_close_retries += 1
-                time.sleep(1)
+                if steam_running:
+                    if base.is_win:
+                        fs.open_thing(steam.steam_executable_path, "-exitsteam")
+                    else:
+                        subprocess.Popen(
+                            ["bash", "-c", "steam -exitsteam"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+
+                    steam_close_retries = 0
+                    while any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"])):
+                        if steam_close_retries >= 3:
+                            output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
+                            break
+                        output.add_text("&waiting_steam_to_close", indent=True)
+                        time.sleep(2)
+                        steam_close_retries += 1
+                    time.sleep(1)
 
                 launch_fixed = bool(steam.fix_launch_options())
                 prelaunch_added = steam.add_prelaunch_to_launch_options()
 
-                if launch_fixed or prelaunch_added or steam_close_retries < 5:
+                if steam_running and (launch_fixed or prelaunch_added or steam_close_retries < 3):
                     if base.is_win:
                         fs.open_thing(steam.steam_executable_path)
                     else:
@@ -439,6 +439,18 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         if os.path.exists(base.log_warnings) and os.path.getsize(base.log_warnings) != 0:
             output.add_text("&minify_encountered_errors_terminal", msg_type="warning")
+
+    # Ctrl+C from the command line means the same thing as the stop button.
+    except (cancel.PatchCancelled, KeyboardInterrupt):
+        fs.remove_path(
+            constants.minify_dota_compile_input_path,
+            constants.minify_dota_compile_output_path,
+            base.build_dir,
+            base.replace_dir,
+            base.merge_dir,
+        )
+        output.add_separator()
+        output.add_text("&patch_cancelled_terminal", msg_type="warning")
 
     except Exception:
         log.write_crashlog()

@@ -139,9 +139,14 @@ class Migrations:
 
         output.add_text("Replacing outdated Workshop Tools installation (missing smartprops.dll)")
         try:
-            helper.extract_workshop_tools()
+            extracted = helper.extract_workshop_tools()
         except Exception as e:
             log.write_warning(f"Failed to re-extract Workshop Tools: {e}")
+            return
+        if not extracted:
+            # The helper may already have removed the old installation, so do not claim it
+            # was kept; leaving the marker unset retries the extraction on the next start.
+            log.write_warning("Workshop Tools re-extraction did not complete; it will be retried on the next start")
             return
 
         constants.recalc_rescomp_dirs()

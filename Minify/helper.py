@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import vpk
-from core import base, config, constants, fs, log, mods_shared, output, utils
+from core import base, cancel, config, constants, fs, log, mods_shared, output, timing, utils
 from patch import manifest_utils, validators
 
 compiler_filepicker_path = ""
@@ -48,7 +48,7 @@ def compile():
         if not base.is_win:
             command.insert(0, "wine")
 
-        rescomp = subprocess.run(
+        rescomp = cancel.run(
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -91,7 +91,8 @@ def compile_assets(input_path=None, output_path=None, pak_path=None):
             else:
                 shutil.copy(os.path.join(input_path, item), constants.minify_dota_compile_input_path)
 
-        compile()
+        with timing.phase("resourcecompiler"):
+            compile()
 
         fs.create_dirs(constants.minify_dota_compile_output_path)
         shutil.copytree(os.path.join(constants.minify_dota_compile_output_path), output_path)
@@ -160,9 +161,12 @@ def create_img_ref_xml(img_path_list):
     for img_path in img_path_list:
         xml_list.append(f'\t\t\t<Image src="file://{img_path}" />')
 
-    return rf"""<root>
+    # Assembled outside the f-string: a backslash inside one is only legal from 3.12 on,
+    # and a module that cannot be imported cannot be tested either.
+    entries = "\n".join(xml_list)
+    return f"""<root>
     <Panel class="AddonLoadingRoot">
-{"\n".join(xml_list)}
+{entries}
     </Panel>
 </root>
 """

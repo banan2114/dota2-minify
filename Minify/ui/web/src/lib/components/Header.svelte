@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import { Bug, Folder, Hammer, HelpCircle, Power } from "lucide-svelte";
+  import { Bug, Folder, Hammer, HelpCircle, Power, Square } from "lucide-svelte";
   import ghIcon from "../../assets/github.svg";
   import wikiIcon from "../../assets/wiki.ico";
   import discordIcon from "../../assets/discord.svg";
@@ -9,11 +9,14 @@
 
   export let activeTab: string;
   export let isPatching: boolean;
+  export let cancelRequested: boolean = false;
+  export let canCancel: boolean = true;
   export let pluginTabs: Array<{ id: string; name: string }> = [];
   export let showWorkshopToolsButton: boolean = false;
 
   export let onTabChange: (tab: string) => void;
   export let onPatch: () => void;
+  export let onCancelPatch: () => void;
   export let onUninstallClick: () => void;
   export let onWorkshopToolsClick: () => void;
   export let onShutdown: () => void;
@@ -109,11 +112,11 @@
       <button
         type="button"
         class="header-link-btn"
-        on:click={() => openExternal("https://egezenn.github.io/dota2-minify")}
-        title="GitHub IO"
-        aria-label="GitHub IO"
+        on:click={() => openExternal("https://github.com/banan2114/dota2-minify/releases")}
+        title="Releases"
+        aria-label="Releases"
       >
-        <img src={ghIcon} alt="GitHub IO" class="header-link-icon gh-icon" />
+        <img src={ghIcon} alt="Releases" class="header-link-icon gh-icon" />
       </button>
 
       <button
@@ -150,19 +153,26 @@
         type="button"
         class="header-link-btn"
         on:click={() => openExternal("https://buymeacoffee.com/egezenn")}
-        title="BuyMeACoffee"
-        aria-label="BuyMeACoffee"
+        title="Support the original author"
+        aria-label="Support the original author"
       >
-        <img src={bmcIcon} alt="BuyMeACoffee" class="header-link-icon" />
+        <img src={bmcIcon} alt="Support the original author" class="header-link-icon" />
       </button>
     </div>
 
     <button class="uninstall-btn" on:click={onUninstallClick} disabled={isPatching}>
       {$t("button_uninstall")}
     </button>
-    <button class="patch-btn" on:click={onPatch} disabled={isPatching}>
-      {isPatching ? $t("button_patching") : $t("button_patch")}
-    </button>
+    {#if isPatching && canCancel}
+      <button class="stop-btn" type="button" on:click={onCancelPatch} disabled={cancelRequested}>
+        <span class="stop-icon"><Square size={12} /></span>
+        {cancelRequested ? $t("button_stopping") : $t("button_stop")}
+      </button>
+    {:else}
+      <button class="patch-btn" type="button" on:click={onPatch}>
+        {$t("button_patch")}
+      </button>
+    {/if}
   </div>
 </header>
 
@@ -173,8 +183,8 @@
     justify-content: space-between;
     height: 38px;
     padding: 0 8px;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-primary, #fff);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
     box-sizing: border-box;
   }
 
@@ -190,9 +200,9 @@
     justify-content: center;
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 13px;
     font-family: inherit;
     line-height: 1;
@@ -201,14 +211,14 @@
   }
 
   .tab-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .tab-btn.active {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 
   .header-action {
@@ -216,7 +226,7 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .shutdown-btn {
@@ -242,17 +252,17 @@
     width: 24px;
     height: 24px;
     padding: 0;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     cursor: pointer;
     box-sizing: border-box;
   }
 
   .header-link-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
-    color: var(--accent, #ffd55e);
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
+    color: var(--accent-ink);
   }
 
   .header-link-btn :global(svg) {
@@ -260,8 +270,8 @@
   }
 
   .header-link-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .header-link-icon {
@@ -272,15 +282,16 @@
   }
 
   .uninstall-btn,
-  .patch-btn {
+  .patch-btn,
+  .stop-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     height: 24px;
     padding: 0 12px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 13px;
     font-family: inherit;
     font-weight: bold;
@@ -290,14 +301,32 @@
   }
 
   .uninstall-btn:hover,
-  .patch-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+  .patch-btn:hover,
+  .stop-btn:hover {
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .uninstall-btn:active,
-  .patch-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+  .patch-btn:active,
+  .stop-btn:active {
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
+  }
+
+  .stop-btn {
+    gap: 6px;
+    color: var(--log-warning);
+    border-color: var(--log-warning);
+  }
+
+  .stop-btn:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+
+  .stop-icon {
+    display: inline-flex;
+    align-items: center;
   }
 </style>

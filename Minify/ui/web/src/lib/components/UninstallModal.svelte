@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { X } from "lucide-svelte";
 
   export let isOpen: boolean = false;
   export let onConfirm: (removeEverything: boolean) => void;
@@ -24,7 +25,9 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>{$t("title_uninstall_mods")}</h3>
-        <button class="close-btn" on:click={handleCancel}>✕</button>
+        <button class="close-btn" type="button" on:click={handleCancel} aria-label={$t("button_close")}>
+          <X size={14} />
+        </button>
       </div>
 
       <div class="modal-body">
@@ -53,7 +56,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -63,11 +66,11 @@
   .modal-card {
     width: 440px;
     max-width: 90vw;
-    background: var(--modal-bg, #fff);
-    border: 1px solid var(--modal-border, #000);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .modal-header {
@@ -75,8 +78,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .modal-header h3 {
@@ -88,7 +91,7 @@
   .close-btn {
     border: none;
     background: transparent;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: bold;
     cursor: pointer;
@@ -104,7 +107,7 @@
 
   .modal-text {
     font-size: 13px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     line-height: 1.4;
   }
 
@@ -113,7 +116,7 @@
     align-items: flex-start;
     gap: 8px;
     font-size: 12px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     cursor: pointer;
     user-select: none;
   }
@@ -129,8 +132,8 @@
     justify-content: flex-end;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-top: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .btn {
@@ -139,27 +142,27 @@
     justify-content: center;
     height: 26px;
     padding: 0 16px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 13px;
     font-weight: bold;
     cursor: pointer;
   }
 
   .btn-cancel:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-cancel:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .btn-yes {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 </style>

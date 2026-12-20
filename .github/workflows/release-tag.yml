@@ -1,0 +1,52 @@
+name: Release on tag
+
+# Pushing a tag is enough to publish a build: v2.0.2-patched.4 builds a fork
+# prerelease from that commit, v2.1.0 builds a full release. The flags that the
+# manual workflow asks for are fixed here, so a release cannot be started with a
+# half-filled set of inputs.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+# The reusable workflow asks for pages/id-token itself, and a called workflow can
+# only narrow the caller's grants, never widen them.
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: read
+
+jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against Minify/core/base.py
+        run: |
+          version="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' Minify/core/base.py)"
+          tag_part="$(sed -n 's/^BUILD_TAG = "\(.*\)"$/\1/p' Minify/core/base.py)"
+          expected="v$version"
+          if [ -n "$tag_part" ]; then expected="$expected-$tag_part"; fi
+          if [ "${{ github.ref_name }}" != "$expected" ]; then
+            echo "Tag ${{ github.ref_name }} does not match $expected from Minify/core/base.py." >&2
+            echo "Bump VERSION/BUILD_TAG before tagging, otherwise the file names and the updater disagree." >&2
+            exit 1
+          fi
+          echo "Tag ${{ github.ref_name }} matches Minify/core/base.py."
+
+  release:
+    needs: verify-version
+    uses: ./.github/workflows/release.yml
+    with:
+      release_name: ${{ github.ref_name }}
+      # Fork builds carry a suffix (`-patched.N`), so `-` in the tag means prerelease.
+      prerelease: ${{ contains(github.ref_name, '-') && 'true' || 'false' }}
+      signing_policy: test-signing
+      upload_artifacts: false
+      build_installer: true
+      build_portable: true
+      build_linux: false
+      skip_signpath: true
+    secrets: inherit

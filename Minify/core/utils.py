@@ -4,6 +4,9 @@ import functools
 import json
 import os
 import re
+import shutil
+import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import IO, Any
@@ -13,12 +16,29 @@ from core import base, fs
 _real_open = builtins.open
 
 
+def _keep_broken_states() -> None:
+    """Keeps one copy of a states file we cannot read instead of silently overwriting it."""
+    backup = f"{base.states_file_dir}.invalid"
+    try:
+        if not os.path.exists(backup):
+            shutil.copy2(base.states_file_dir, backup)
+    except OSError:
+        pass
+
+
 def read_states() -> dict:
     if os.path.exists(base.states_file_dir):
         try:
             with open_utf8R(base.states_file_dir) as f:
-                return json.load(f)
+                states = json.load(f)
+            # A hand-edited or truncated file can hold a list or `null`; callers expect
+            # an object and `write_states` assigns keyed values into it.
+            if not isinstance(states, dict):
+                _keep_broken_states()
+                return {}
+            return states
         except (json.JSONDecodeError, OSError):
+            _keep_broken_states()
             return {}
     return {}
 
@@ -31,7 +51,7 @@ def write_states(states_or_key: dict | str, value: Any = None) -> None:
         states[states_or_key] = value
 
     fs.create_dirs(base.cache_dir)
-    with open_utf8R(base.states_file_dir, "w") as f:
+    with atomic_write_utf8(base.states_file_dir) as f:
         json.dump(states, f, indent=2)
 
 
@@ -87,6 +107,36 @@ def open_utf8R(file: Any, mode: str = "r", *args: Any, **kwargs: Any) -> IO[Any]
     return _real_open(file, mode, *args, **kwargs)
 
 
+def _replace_with_retries(source: str, target: str, attempts: int = 3) -> None:
+    """Swaps two files, waiting out the moment another thread holds the target."""
+    for attempt in range(attempts):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def atomic_write_utf8(path: str):
+    """Replace a text file only after its complete contents have been written."""
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=os.path.dirname(path) or ".", delete=False
+        ) as f:
+            temporary = f.name
+            yield f
+        _replace_with_retries(temporary, path)
+    finally:
+        if temporary:
+            # A successful replace already moved the temporary file away.
+            with contextlib.suppress(OSError):
+                os.remove(temporary)
+
+
 def hex_to_rgba(hex_str):
     try:
         hex_str = hex_str.lstrip("#")
@@ -122,7 +172,7 @@ def setup_system():
     import conditions
     import helper
 
-    from core import localization, log, migrations
+    from core import localization, log, migrations  # noqa: F401  (migrations run on import)
 
     sys.excepthook = log.unhandled_handler()
 

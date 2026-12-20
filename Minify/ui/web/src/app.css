@@ -12,6 +12,14 @@
 
   --accent: #000000;
   --accent-text: #ffffff;
+  /* The accent is a pale yellow, so it is never used as text; anything that
+     needs coloured text on a background uses the ink instead. */
+  --accent-ink: #7a5c00;
+
+  --code-keyword: #7a5c00;
+  --code-string: #1a7f37;
+  --code-number: #9a4d00;
+  --code-constant: #6b21a5;
 
   --btn-bg: #ffffff;
   --btn-text: #000000;
@@ -33,7 +41,7 @@
   --terminal-bg: #ffffff;
   --terminal-text: #000000;
   --log-error: #cc0000;
-  --log-warning: #ff8800;
+  --log-warning: #9a4d00;
 
   --modal-backdrop: rgba(0, 0, 0, 0.5);
   --modal-bg: #ffffff;
@@ -91,7 +99,18 @@ textarea {
 input:focus,
 select:focus,
 textarea:focus {
-  outline: 1px solid var(--accent);
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 1px;
+}
+
+/* Keyboard users have to see where they are; the accent itself is far too
+   pale to serve as an outline. */
+button:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
 }
 
 input[type="checkbox"],
@@ -101,7 +120,7 @@ input[type="range"] {
 
 button:hover {
   background-color: var(--btn-hover-bg);
-  border-color: var(--btn-hover-border, var(--border-color));
+  border-color: var(--btn-hover-border);
 }
 
 button:active {
@@ -115,13 +134,13 @@ button:active {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--scrollbar-track, var(--bg-secondary));
+  background: var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb, #cccccc);
+  background: var(--scrollbar-thumb);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover, #999999);
+  background: var(--scrollbar-thumb-hover);
 }

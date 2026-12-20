@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
+  import { X } from "lucide-svelte";
 
   export let isOpen: boolean = false;
   export let onIgnore: () => void;
@@ -49,7 +50,15 @@
           {$t("title_download_workshop_tools")}
         </h3>
         {#if !isDownloading}
-          <button class="close-btn" on:click={handleLater} title={$t("button_close")}>✕</button>
+          <button
+            class="close-btn"
+            type="button"
+            on:click={handleLater}
+            title={$t("button_close")}
+            aria-label={$t("button_close")}
+          >
+            <X size={14} />
+          </button>
         {/if}
       </div>
 
@@ -116,11 +125,11 @@
   }
 
   .modal-card {
-    background: var(--bg-primary, #ffffff);
-    border: 1px solid var(--border-color, #cccccc);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
     width: 500px;
     max-width: 90vw;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+    box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.15);
     display: flex;
     flex-direction: column;
   }
@@ -130,7 +139,7 @@
     align-items: center;
     justify-content: space-between;
     padding: 12px 16px;
-    border-bottom: 1px solid var(--border-color, #e0e0e0);
+    border-bottom: 1px solid var(--border-color);
   }
 
   .modal-header h3 {
@@ -144,12 +153,12 @@
     border: none;
     cursor: pointer;
     font-size: 14px;
-    color: var(--text-secondary, #666666);
+    color: var(--text-secondary);
     padding: 2px 6px;
   }
 
   .close-btn:hover {
-    color: var(--text-primary, #000000);
+    color: var(--text-primary);
   }
 
   .modal-body {
@@ -167,14 +176,14 @@
 
   .repo-link-box {
     padding: 6px 10px;
-    background: var(--bg-secondary, #f0f0f0);
-    border: 1px solid var(--border-color, #e0e0e0);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
     word-break: break-all;
   }
 
   .repo-link {
     font-size: 12px;
-    color: var(--accent, #ffd55e);
+    color: var(--accent);
     text-decoration: underline;
   }
 
@@ -193,8 +202,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 12px 16px;
-    border-top: 1px solid var(--border-color, #e0e0e0);
-    background: var(--bg-secondary, #fafafa);
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-secondary);
   }
 
   .action-controls {
@@ -205,20 +214,20 @@
   .status-msg-running {
     font-size: 12px;
     font-style: italic;
-    color: var(--text-secondary, #666666);
+    color: var(--text-secondary);
   }
 
   .btn {
     padding: 6px 14px;
     font-size: 13px;
     cursor: pointer;
-    border: 1px solid var(--border-color, #cccccc);
-    background: var(--bg-primary, #ffffff);
-    color: var(--text-primary, #000000);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-primary);
   }
 
   .btn:hover:not(:disabled) {
-    background: var(--bg-hover, #f0f0f0);
+    background: var(--btn-hover-bg);
   }
 
   .btn:disabled {
@@ -227,9 +236,9 @@
   }
 
   .btn-yes {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 
   .btn-yes:hover:not(:disabled) {

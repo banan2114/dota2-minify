@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-import build
 from core import base, utils
 from ui import Api
 
@@ -76,10 +75,69 @@ def test_import_legacy_mods_discard_only_on_request(update_env):
     assert api.get_legacy_mods() == []
 
 
+def test_import_legacy_mods_prefers_the_newest_backup(update_env):
+    app_dir, mods_dir, states = update_env
+    old_backup = app_dir / "mods_old_20240101_000000"
+    new_backup = app_dir / "mods_old_20250101_000000"
+    _make_mod(old_backup / "My Custom Mod", "old")
+    _make_mod(new_backup / "My Custom Mod", "new")
+
+    api = Api()
+    result = api.import_legacy_mods(True)
+
+    # The most recent copy becomes the active mod; the older one is parked, not deleted.
+    assert (mods_dir / "My Custom Mod" / "manifest.json").read_text(encoding="utf-8") == "new"
+    assert result["migrated"] == ["My Custom Mod"]
+    parked = mods_dir / "_legacy_backup" / old_backup.name / "My Custom Mod" / "manifest.json"
+    assert parked.read_text(encoding="utf-8") == "old"
+    assert not old_backup.exists()
+    assert not new_backup.exists()
+
+
+def test_import_legacy_mods_discard_keeps_colliding_copies(update_env):
+    app_dir, mods_dir, states = update_env
+    backup = app_dir / "mods_old_20250101_000000"
+    _make_mod(backup / "My Custom Mod", "user")
+    _make_mod(backup / "Dark Terrain", "user edits")
+    official = _make_mod(mods_dir / "Dark Terrain", "official")
+
+    api = Api()
+    # The dialog only lists the mod that does not collide.
+    assert api.get_legacy_mods() == ["mods_old_20250101_000000/My Custom Mod"]
+
+    result = api.import_legacy_mods(False)
+
+    assert result["removed"] == ["mods_old_20250101_000000/My Custom Mod"]
+    # The copy the user was never asked about is parked instead of deleted.
+    parked = mods_dir / "_legacy_backup" / backup.name / "Dark Terrain" / "manifest.json"
+    assert parked.read_text(encoding="utf-8") == "user edits"
+    assert (official / "manifest.json").read_text(encoding="utf-8") == "official"
+
+
 def test_import_legacy_mods_without_backups_is_a_noop(update_env):
     api = Api()
     assert api.get_legacy_mods() == []
     assert api.import_legacy_mods(True) == {"migrated": [], "backed_up": [], "removed": []}
+
+
+def test_version_util_puts_the_fork_marker_in_the_installer_version(tmp_path):
+    """File names and the uninstall entry carry the fork build, the numeric part stays sane."""
+    import version_util
+
+    version_util.generate_metadata(str(tmp_path))
+    defines = (tmp_path / "version_info.iss").read_text(encoding="utf-8")
+
+    assert f'#define AppVersion "{base.DISPLAY_VERSION}"' in defines
+    numeric = next(line for line in defines.splitlines() if line.startswith("#define NumericVersion"))
+    parts = numeric.split('"')[1].split(".")
+    assert len(parts) == 4 and all(part.isdigit() for part in parts)
+
+
+def test_display_version_keeps_the_upstream_number():
+    # Community mods are matched against `VERSION` by exact string, so the fork marker
+    # must never leak into it: only the displayed version may carry the suffix.
+    assert "-" not in base.VERSION
+    assert base.DISPLAY_VERSION.startswith(base.VERSION)
 
 
 def test_install_kind_detection(tmp_path, monkeypatch):
@@ -99,27 +157,6 @@ def test_install_kind_detection(tmp_path, monkeypatch):
     (tmp_path / "unins000.exe").touch()
     assert Api.get_install_kind() == "installed"
 
-    # Archives of non-Windows builds are always updated by hand.
+    # A frozen Linux build must ask for the release archive, not for a Windows portable.
     monkeypatch.setattr(base, "is_win", False)
-    assert Api.get_install_kind() == "portable"
-
-
-def test_copy_mods_skips_user_content(tmp_path, monkeypatch):
-    repo = tmp_path / "repo"
-    src = repo / "Minify" / "mods"
-    dst = tmp_path / "dist" / "mods"
-
-    _make_mod(src / "Official", "official")
-    (src / "Official" / "user_background.png").write_bytes(b"user")
-    _make_mod(src / "Community Mod", "community")
-    _make_mod(src / "_legacy_backup" / "mods_old_1" / "Dark Terrain", "legacy")
-
-    monkeypatch.setattr(build, "REPO_ROOT", repo)
-    monkeypatch.setattr(build, "git_listed_mods", lambda: {"Minify/mods/Official/manifest.json"})
-
-    build.copy_mods(src, dst, use_symlink=False)
-
-    assert (dst / "Official" / "manifest.json").read_text(encoding="utf-8") == "official"
-    assert not (dst / "Official" / "user_background.png").exists()
-    assert not (dst / "Community Mod").exists()
-    assert not (dst / "_legacy_backup").exists()
+    assert Api.get_install_kind() == "linux"

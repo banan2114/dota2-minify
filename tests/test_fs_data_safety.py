@@ -1,12 +1,12 @@
 """Tests for filesystem/download/log helpers that used to lose data or leak paths."""
 
-import io
+import hashlib
+import os
 import zipfile
-from pathlib import Path
 
 import pytest
 
-from core import fs, utils
+from core import base, config, fs, utils
 
 
 class _FakeResponse:
@@ -56,6 +56,30 @@ def test_download_file_keeps_complete_body(tmp_path, monkeypatch):
     assert target.read_bytes() == b"abcdefghij"
 
 
+def test_download_file_verifies_the_published_checksum(tmp_path, monkeypatch):
+    payload = b"installer-bytes"
+    good = hashlib.sha256(payload).hexdigest()
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: _FakeResponse([payload], total_size=len(payload)))
+
+    target = tmp_path / "Minify-Setup.exe"
+    assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False, expected_sha256=good)
+
+    # A digest that does not match the body must never leave a runnable file behind.
+    other = tmp_path / "second.exe"
+    assert (
+        fs.download_file(
+            "https://example.invalid/setup.exe",
+            str(other),
+            emit_progress=False,
+            expected_sha256="0" * 64,
+        )
+        is False
+    )
+    assert not other.exists()
+    assert not (tmp_path / "second.exe.part").exists()
+
+
 def test_extract_archive_skips_entries_outside_the_target(tmp_path):
     archive = tmp_path / "tools.zip"
     with zipfile.ZipFile(archive, "w") as zip_ref:
@@ -65,12 +89,15 @@ def test_extract_archive_skips_entries_outside_the_target(tmp_path):
     extract_dir = tmp_path / "out"
     extract_dir.mkdir()
 
+    # `zipfile` sanitizes the traversal entry, so the archive is extracted in full and
+    # nothing lands outside the target folder.
     assert fs.extract_archive(str(archive), str(extract_dir)) is True
     assert (extract_dir / "nested" / "ok.txt").read_text() == "ok"
     assert not (tmp_path / "escaped.txt").exists()
+    assert (extract_dir / "escaped.txt").read_text() == "nope"
 
 
-def test_restore_directory_keeps_backup_when_move_fails(tmp_path, monkeypatch):
+def test_restore_directory_keeps_backup_when_copy_fails(tmp_path, monkeypatch):
     source = tmp_path / "fonts"
     backup = tmp_path / "backup" / "fonts"
     source.mkdir()
@@ -78,18 +105,20 @@ def test_restore_directory_keeps_backup_when_move_fails(tmp_path, monkeypatch):
     (source / "mod_font.ttf").write_bytes(b"mod")
     (backup / "original.ttf").write_bytes(b"original")
 
-    def failing_move(src, dst):
-        # `move_path` reports nothing on failure: the file simply stays where it is.
-        if src.endswith("original.ttf"):
-            return
-        Path(src).rename(dst)
+    def failing_copy(src, dst, *args, **kwargs):
+        raise OSError("locked")
 
-    monkeypatch.setattr(fs, "move_path", failing_move)
+    monkeypatch.setattr(fs.shutil, "copy2", failing_copy)
 
-    fs.restore_directory(str(source), str(backup))
+    assert fs.restore_directory(str(source), str(backup)) is False
 
-    # The only remaining copy must survive.
+    # The only remaining copy must survive, and a retry has to be able to finish the job.
     assert (backup / "original.ttf").read_bytes() == b"original"
+
+    monkeypatch.undo()
+    assert fs.restore_directory(str(source), str(backup)) is True
+    assert (source / "original.ttf").read_bytes() == b"original"
+    assert not backup.exists()
 
 
 def test_restore_directory_removes_empty_backup(tmp_path):
@@ -103,6 +132,23 @@ def test_restore_directory_removes_empty_backup(tmp_path):
 
     assert (source / "original.ttf").read_bytes() == b"original"
     assert not backup.exists()
+
+
+def test_read_states_ignores_non_object_root(tmp_path, monkeypatch):
+    """A truncated or hand-edited states.json must not make every write crash."""
+    states_file = tmp_path / "cache" / "states.json"
+    states_file.parent.mkdir(parents=True)
+    monkeypatch.setattr(base, "states_file_dir", str(states_file))
+
+    for content in ("[]", "null"):
+        states_file.write_text(content, encoding="utf-8")
+        assert utils.read_states() == {}
+
+        utils.write_states("legacy_mods_handled", ["mods_old_1"])
+        assert utils.read_states() == {"legacy_mods_handled": ["mods_old_1"]}
+
+    # The unreadable file is preserved once instead of being silently overwritten.
+    assert (tmp_path / "cache" / "states.json.invalid").read_text(encoding="utf-8") == "[]"
 
 
 def test_get_state_survives_non_dict_section(monkeypatch):
@@ -125,6 +171,9 @@ def test_create_debug_zip_uses_relative_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(base, "mods_config_dir", str(tmp_path / "config" / "mods.json"))
     monkeypatch.setattr(base, "logs_dir", str(tmp_path / "logs"))
     monkeypatch.setattr(base, "HEADLESS", True)
+    # Windows adds `diag.txt`; the path layout is what this test is about, so pin the
+    # platform to keep the expected set identical everywhere.
+    monkeypatch.setattr(base, "is_win", False)
     monkeypatch.setattr(fs, "open_thing", lambda *args, **kwargs: None)
 
     log.create_debug_zip()
@@ -135,3 +184,94 @@ def test_create_debug_zip_uses_relative_paths(tmp_path, monkeypatch):
         names = set(zipf.namelist())
 
     assert names == {"config/minify_config.json", "logs/warnings.txt"}
+
+
+def test_failed_state_replace_preserves_previous_file(tmp_path, monkeypatch):
+    states_file = tmp_path / "states.json"
+    states_file.write_text('{"old": true}', encoding="utf-8")
+    monkeypatch.setattr(base, "states_file_dir", str(states_file))
+    monkeypatch.setattr(base, "cache_dir", str(tmp_path))
+
+    def fail_replace(*args):
+        raise OSError("locked")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    with pytest.raises(OSError):
+        utils.write_states("new", True)
+
+    assert states_file.read_text(encoding="utf-8") == '{"old": true}'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["states.json"]
+
+
+def test_failed_download_promotion_preserves_previous_file(tmp_path, monkeypatch):
+    target = tmp_path / "installer.exe"
+    target.write_bytes(b"old")
+    response = _FakeResponse([b"new"], total_size=3)
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
+    monkeypatch.setattr("os.replace", lambda *args: (_ for _ in ()).throw(OSError("locked")))
+
+    assert fs.download_file("https://example.invalid", str(target), emit_progress=False, retries=0) is False
+    assert target.read_bytes() == b"old"
+    assert not (tmp_path / "installer.exe.part").exists()
+
+
+def test_failed_config_replace_preserves_previous_file(tmp_path, monkeypatch):
+    target = tmp_path / "config.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+
+    def fail_replace(*args):
+        raise OSError("locked")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    with pytest.raises(OSError):
+        config.write_json_file(str(target), {"new": True})
+
+    assert target.read_text(encoding="utf-8") == '{"old": true}'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["config.json"]
+
+
+def test_download_promotion_retries_while_the_target_is_locked(tmp_path, monkeypatch):
+    target = tmp_path / "installer.exe"
+    target.write_bytes(b"old")
+    response = _FakeResponse([b"new"], total_size=3)
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
+
+    real_replace = os.replace
+    promotions = []
+
+    def flaky_replace(src, dst):
+        promotions.append(dst)
+        if len(promotions) < 3:
+            raise PermissionError("held by another process")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("os.replace", flaky_replace)
+
+    assert fs.download_file("https://example.invalid", str(target), emit_progress=False) is True
+    assert target.read_bytes() == b"new"
+    assert len(promotions) == 3
+
+
+def test_config_write_survives_a_momentarily_locked_target(tmp_path, monkeypatch):
+    target = tmp_path / "config.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+
+    real_replace = os.replace
+    attempts = []
+
+    def flaky_replace(src, dst):
+        attempts.append(dst)
+        if len(attempts) == 1:
+            raise PermissionError("still open for reading")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("os.replace", flaky_replace)
+    config.write_json_file(str(target), {"new": True})
+
+    assert len(attempts) == 2
+    assert config.read_json_file(str(target)) == {"new": True}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["config.json"]

@@ -1,9 +1,8 @@
 import os
 import shutil
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 
-from core import base, constants, fs, log, utils
+from core import base, constants, fs, log, parallel, utils
 from patch import manifest_utils
 
 
@@ -62,8 +61,7 @@ def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_sett
                 f"[Invalid Extension] '{line}' in 'mods/{os.path.basename(folder)}/blacklist.txt' does not end in one of the valid extensions -> {blank_file_extensions}"
             )
 
-    with ThreadPoolExecutor() as executor:
-        executor.map(copy_blank_file, blacklist_data)
+    parallel.run_parallel(copy_blank_file, blacklist_data, "Blank file")
 
 
 def process_dir(index, line, folder):

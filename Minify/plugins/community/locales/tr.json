@@ -40,5 +40,6 @@
   "community_type_theme": "Tema",
   "community_unavailable_tag": "mevcut değil",
   "community_unknown_tag": "bilinmeyen",
-  "community_update_available": "Güncelleme mevcut: {0}"
+  "community_update_available": "Güncelleme mevcut: {0}",
+  "community_incompatible_badge": "Uyumsuz"
 }

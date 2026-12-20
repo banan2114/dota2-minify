@@ -1,0 +1,883 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::md5::{self, Md5};
+
+const MAGIC: u32 = 0x55aa1234;
+const DIR: u16 = 0x7fff;
+const BUFFER: usize = 64 * 1024;
+const HASH_BLOCK: u64 = 1024 * 1024;
+static TEMP_ID: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    Invalid(String),
+    NotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Invalid(s) => write!(f, "invalid VPK: {s}"),
+            Self::NotFound(s) => write!(f, "entry not found: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::Invalid(message.into())
+}
+
+fn u16le(r: &mut impl Read) -> Result<u16> {
+    let mut b = [0; 2];
+    r.read_exact(&mut b)?;
+    Ok(u16::from_le_bytes(b))
+}
+
+fn u32le(r: &mut impl Read) -> Result<u32> {
+    let mut b = [0; 4];
+    r.read_exact(&mut b)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn string(r: &mut impl Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    loop {
+        let mut b = [0];
+        r.read_exact(&mut b)?;
+        if b[0] == 0 {
+            break;
+        }
+        if bytes.len() >= 4096 {
+            return Err(invalid("tree string too long"));
+        }
+        bytes.push(b[0]);
+    }
+    String::from_utf8(bytes).map_err(|_| invalid("tree string is not UTF-8"))
+}
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub path: String,
+    pub crc32: u32,
+    pub preload: u16,
+    pub archive_index: u16,
+    pub offset: u32,
+    /// Length of the data after the preload bytes.
+    pub length: u32,
+    preload_data: Vec<u8>,
+}
+
+impl Entry {
+    pub fn size(&self) -> u64 {
+        u64::from(self.preload) + u64::from(self.length)
+    }
+}
+
+#[derive(Debug)]
+pub struct Pak {
+    path: PathBuf,
+    version: u32,
+    data_start: u64,
+    entries: Vec<Entry>,
+}
+
+fn chunk_path(path: &Path, index: u16) -> Result<PathBuf> {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| invalid("invalid archive filename"))?;
+    let stem = stem.strip_suffix("_dir").unwrap_or(stem);
+    Ok(path.with_file_name(format!("{stem}_{index:03}.vpk")))
+}
+
+impl Pak {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let mut file = File::open(&path)?;
+        let file_len = file.metadata()?.len();
+        if u32le(&mut file)? != MAGIC {
+            return Err(invalid("bad magic"));
+        }
+        let version = u32le(&mut file)?;
+        let tree_size = u64::from(u32le(&mut file)?);
+        let (header_size, data_size) = match version {
+            1 => (12_u64, None),
+            2 => {
+                let data = u64::from(u32le(&mut file)?);
+                let archive_md5 = u64::from(u32le(&mut file)?);
+                let other_md5 = u64::from(u32le(&mut file)?);
+                let signature = u64::from(u32le(&mut file)?);
+                if 28 + tree_size + data + archive_md5 + other_md5 + signature > file_len {
+                    return Err(invalid("truncated sections"));
+                }
+                (28, Some(data))
+            }
+            _ => return Err(invalid("unsupported version")),
+        };
+        let data_start = header_size + tree_size;
+        if data_start > file_len {
+            return Err(invalid("truncated tree"));
+        }
+        let data_size = data_size.unwrap_or(file_len - data_start);
+        let mut tree = BufReader::new((&mut file).take(tree_size));
+        let mut entries = Vec::new();
+        let mut names = BTreeSet::new();
+        loop {
+            let ext = string(&mut tree)?;
+            if ext.is_empty() {
+                break;
+            }
+            loop {
+                let dir = string(&mut tree)?;
+                if dir.is_empty() {
+                    break;
+                }
+                loop {
+                    let name = string(&mut tree)?;
+                    if name.is_empty() {
+                        break;
+                    }
+                    let crc32 = u32le(&mut tree)?;
+                    let preload = u16le(&mut tree)?;
+                    let archive_index = u16le(&mut tree)?;
+                    let offset = u32le(&mut tree)?;
+                    let length = u32le(&mut tree)?;
+                    if u16le(&mut tree)? != 0xffff {
+                        return Err(invalid("bad entry terminator"));
+                    }
+                    let mut preload_data = vec![0; usize::from(preload)];
+                    tree.read_exact(&mut preload_data)?;
+                    let filename = if ext == " " {
+                        name
+                    } else {
+                        format!("{name}.{ext}")
+                    };
+                    let path = if dir == " " {
+                        filename
+                    } else {
+                        format!("{dir}/{filename}")
+                    };
+                    if !names.insert(path.clone()) {
+                        return Err(invalid("duplicate entry"));
+                    }
+                    if archive_index == DIR && u64::from(offset) + u64::from(length) > data_size {
+                        return Err(invalid("entry exceeds data section"));
+                    }
+                    entries.push(Entry {
+                        path,
+                        crc32,
+                        preload,
+                        archive_index,
+                        offset,
+                        length,
+                        preload_data,
+                    });
+                }
+            }
+        }
+        let remaining = tree.get_ref().limit() + tree.buffer().len() as u64;
+        if remaining != 0 {
+            return Err(invalid("unexpected bytes after tree"));
+        }
+        drop(tree);
+        Ok(Self {
+            path,
+            version,
+            data_start,
+            entries,
+        })
+    }
+
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+    pub fn data_start(&self) -> u64 {
+        self.data_start
+    }
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter()
+    }
+
+    /// Verify the three v2 self hashes. Does not verify per-chunk hashes or signatures.
+    pub fn verify_self_hashes(&self) -> Result<()> {
+        let mut file = File::open(&self.path)?;
+        if u32le(&mut file)? != MAGIC || u32le(&mut file)? != 2 {
+            return Err(invalid("self hashes require a v2 archive"));
+        }
+        let tree_size = u64::from(u32le(&mut file)?);
+        let data_size = u64::from(u32le(&mut file)?);
+        let chunk_size = u64::from(u32le(&mut file)?);
+        if u32le(&mut file)? != 48 {
+            return Err(invalid("self hash section must be 48 bytes"));
+        }
+        let signature_size = u64::from(u32le(&mut file)?);
+        let self_start = 28 + tree_size + data_size + chunk_size;
+        if self_start + 48 + signature_size > file.metadata()?.len() {
+            return Err(invalid("truncated sections"));
+        }
+        let tree_hash = hash_range(&mut file, 28, tree_size)?;
+        let chunk_hash = hash_range(&mut file, 28 + tree_size + data_size, chunk_size)?;
+        let whole_hash = hash_range(&mut file, 0, self_start + 32)?;
+        file.seek(SeekFrom::Start(self_start))?;
+        let mut stored = [0; 48];
+        file.read_exact(&mut stored)?;
+        if stored[..16] != tree_hash || stored[16..32] != chunk_hash || stored[32..] != whole_hash {
+            return Err(invalid("self hash mismatch"));
+        }
+        Ok(())
+    }
+
+    pub fn read_entry(&self, path: &str, writer: &mut impl Write) -> Result<()> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.path == path)
+            .ok_or_else(|| Error::NotFound(path.to_owned()))?;
+        self.copy_entry(entry, writer)
+    }
+
+    fn copy_entry(&self, entry: &Entry, writer: &mut impl Write) -> Result<()> {
+        let mut crc = Crc::new();
+        writer.write_all(&entry.preload_data)?;
+        crc.update(&entry.preload_data);
+        if entry.length != 0 {
+            let (path, start) = if entry.archive_index == DIR {
+                (self.path.clone(), self.data_start + u64::from(entry.offset))
+            } else {
+                (
+                    chunk_path(&self.path, entry.archive_index)?,
+                    u64::from(entry.offset),
+                )
+            };
+            let mut file = File::open(path)?;
+            if start + u64::from(entry.length) > file.metadata()?.len() {
+                return Err(invalid("entry exceeds archive file"));
+            }
+            file.seek(SeekFrom::Start(start))?;
+            copy_crc(&mut file, writer, u64::from(entry.length), &mut crc)?;
+        }
+        if crc.finish() != entry.crc32 {
+            return Err(invalid("entry CRC mismatch"));
+        }
+        Ok(())
+    }
+
+    /// Extract selected entries, skipping existing regular files.
+    pub fn extract_all(
+        path: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        filter: impl Fn(&str) -> bool,
+    ) -> Result<usize> {
+        Self::extract_all_with_force(path, target, filter, false)
+    }
+
+    /// When force is true, replace existing regular files after validating the new contents.
+    pub fn extract_all_with_force(
+        path: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        filter: impl Fn(&str) -> bool,
+        force: bool,
+    ) -> Result<usize> {
+        let pak = Self::open(path)?;
+        // Validate the entire tree before creating anything.
+        for entry in &pak.entries {
+            validate_path(&entry.path)?;
+        }
+        fs::create_dir_all(target.as_ref())?;
+        let root = fs::canonicalize(target.as_ref())?;
+        let mut count = 0;
+        for entry in pak.entries.iter().filter(|e| filter(&e.path)) {
+            let mut parts = entry.path.split('/').peekable();
+            let mut dest = root.clone();
+            while let Some(part) = parts.next() {
+                dest.push(part);
+                if parts.peek().is_some() {
+                    match fs::create_dir(&dest) {
+                        Ok(()) => (),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                        Err(e) => return Err(e.into()),
+                    }
+                    let meta = fs::symlink_metadata(&dest)?;
+                    if meta.file_type().is_symlink() || !meta.is_dir() {
+                        return Err(invalid("unsafe extraction directory"));
+                    }
+                    if !fs::canonicalize(&dest)?.starts_with(&root) {
+                        return Err(invalid("extraction escaped target"));
+                    }
+                }
+            }
+            let exists = match fs::symlink_metadata(&dest) {
+                Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                    return Err(invalid("unsafe extraction destination"));
+                }
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e.into()),
+            };
+            if exists && !force {
+                continue;
+            }
+            // Rename a verified temporary file over the destination. This also avoids
+            // modifying other paths that may be hard links to the existing file.
+            let (output, mut file) = if exists {
+                temporary_file(
+                    &root,
+                    dest.parent()
+                        .ok_or_else(|| invalid("invalid destination"))?,
+                )?
+            } else {
+                let file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&dest)?;
+                (dest.clone(), file)
+            };
+            let result = pak.copy_entry(entry, &mut file).and_then(|()| {
+                file.flush()?;
+                Ok(())
+            });
+            drop(file);
+            if let Err(e) = result {
+                let _ = fs::remove_file(&output);
+                return Err(e);
+            }
+            if exists {
+                if let Err(e) = fs::rename(&output, &dest) {
+                    let _ = fs::remove_file(&output);
+                    return Err(e.into());
+                }
+            }
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+fn temporary_file(root: &Path, parent: &Path) -> Result<(PathBuf, File)> {
+    if !parent.starts_with(root) {
+        return Err(invalid("unsafe extraction directory"));
+    }
+    loop {
+        let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(".minify-vpk-{}-{id}.tmp", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+fn hash_range(file: &mut File, start: u64, mut size: u64) -> Result<[u8; 16]> {
+    file.seek(SeekFrom::Start(start))?;
+    let mut hash = Md5::new();
+    let mut buf = [0; BUFFER];
+    while size > 0 {
+        let n = size.min(BUFFER as u64) as usize;
+        file.read_exact(&mut buf[..n])?;
+        hash.update(&buf[..n]);
+        size -= n as u64;
+    }
+    Ok(hash.finish())
+}
+
+struct HashWriter<W> {
+    inner: W,
+    hash: Md5,
+}
+
+impl<W: Write> Write for HashWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(data)?;
+        self.hash.update(&data[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+#[derive(Default)]
+struct BlockHashes {
+    archive: Option<u16>,
+    offset: u64,
+    used: u32,
+    hash: Md5,
+    records: Vec<u8>,
+}
+
+impl BlockHashes {
+    fn start(&mut self, archive: u16) {
+        // Anything embedded in the directory file stays out of the table, which is what
+        // the Python packer this replaces writes and what the game already consumes.
+        let target = (archive != DIR).then_some(archive);
+        if self.archive != target {
+            self.finish_block();
+            self.archive = target;
+            self.offset = 0;
+            self.used = 0;
+            self.hash = Md5::new();
+        }
+    }
+
+    fn update(&mut self, mut data: &[u8]) {
+        // Embedded data is not hashed at all, so `used` stays put instead of filling up.
+        if self.archive.is_none() {
+            return;
+        }
+        while !data.is_empty() {
+            let n = data.len().min(HASH_BLOCK as usize - self.used as usize);
+            self.hash.update(&data[..n]);
+            self.used += n as u32;
+            data = &data[n..];
+            if u64::from(self.used) == HASH_BLOCK {
+                self.finish_block();
+            }
+        }
+    }
+
+    fn finish_block(&mut self) {
+        if let Some(archive) = self.archive {
+            if self.used != 0 {
+                self.records.extend_from_slice(&archive.to_le_bytes());
+                self.records.extend_from_slice(&0u16.to_le_bytes());
+                self.records
+                    .extend_from_slice(&(self.offset as u32).to_le_bytes());
+                self.records.extend_from_slice(&self.used.to_le_bytes());
+                self.records
+                    .extend_from_slice(&std::mem::take(&mut self.hash).finish());
+                self.offset += u64::from(self.used);
+                self.used = 0;
+            }
+        }
+    }
+}
+
+struct BlockWriter<'a> {
+    writer: &'a mut dyn Write,
+    hashes: &'a mut BlockHashes,
+}
+
+impl Write for BlockWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.writer.write(data)?;
+        self.hashes.update(&data[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
+
+fn validate_path(path: &str) -> Result<()> {
+    if path.is_empty() || path.contains("..") || path.contains(['\\', ':', '\0']) {
+        return Err(invalid("unsafe entry path"));
+    }
+    for part in path.split('/') {
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+        if part.is_empty()
+            || part == "."
+            || part.ends_with([' ', '.'])
+            || device
+            || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c))
+        {
+            return Err(invalid("unsafe entry path"));
+        }
+    }
+    Ok(())
+}
+
+struct Crc(u32);
+const CRC_TABLE: [u32; 256] = crc_table();
+
+const fn crc_table() -> [u32; 256] {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut value = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            value = (value >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(value & 1));
+            bit += 1;
+        }
+        table[i] = value;
+        i += 1;
+    }
+    table
+}
+
+impl Crc {
+    fn new() -> Self {
+        Self(!0)
+    }
+    fn update(&mut self, data: &[u8]) {
+        for &byte in data {
+            self.0 = (self.0 >> 8) ^ CRC_TABLE[((self.0 ^ u32::from(byte)) & 0xff) as usize];
+        }
+    }
+    fn finish(self) -> u32 {
+        !self.0
+    }
+}
+
+fn copy_crc(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    mut size: u64,
+    crc: &mut Crc,
+) -> Result<()> {
+    let mut buf = [0; BUFFER];
+    while size > 0 {
+        let n = size.min(BUFFER as u64) as usize;
+        reader.read_exact(&mut buf[..n])?;
+        writer.write_all(&buf[..n])?;
+        crc.update(&buf[..n]);
+        size -= n as u64;
+    }
+    Ok(())
+}
+
+enum Source {
+    File(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+impl Source {
+    fn reader(&self) -> Result<Box<dyn Read + '_>> {
+        match self {
+            Self::File(path) => Ok(Box::new(File::open(path)?)),
+            Self::Bytes(data) => Ok(Box::new(data.as_slice())),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PakBuilder {
+    files: BTreeMap<String, Source>,
+}
+
+impl PakBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_file(&mut self, path: &str, source: impl AsRef<Path>) -> Result<()> {
+        self.add(path, Source::File(source.as_ref().to_path_buf()))
+    }
+
+    pub fn add_bytes(&mut self, path: &str, data: &[u8]) -> Result<()> {
+        self.add(path, Source::Bytes(data.to_vec()))
+    }
+
+    fn add(&mut self, path: &str, source: Source) -> Result<()> {
+        validate_path(path)?;
+        if self.files.contains_key(path) {
+            return Err(invalid("duplicate entry"));
+        }
+        self.files.insert(path.to_owned(), source);
+        Ok(())
+    }
+
+    /// With force, build in a sibling directory before replacing the output family.
+    pub fn write_with_force(
+        &self,
+        path: impl AsRef<Path>,
+        chunk_size: Option<u64>,
+        force: bool,
+    ) -> Result<()> {
+        let path = path.as_ref();
+        if !force {
+            return self.write(path, chunk_size);
+        }
+        let filename = path
+            .file_name()
+            .ok_or_else(|| invalid("invalid output filename"))?;
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| invalid("invalid output filename"))?;
+        let prefix = format!("{}_", stem.strip_suffix("_dir").unwrap_or(stem));
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut old_chunks = Vec::new();
+        for item in fs::read_dir(parent)? {
+            let item = item?;
+            let name = item.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(number) = name
+                .strip_prefix(&prefix)
+                .and_then(|s| s.strip_suffix(".vpk"))
+            else {
+                continue;
+            };
+            let Ok(index) = number.parse::<u16>() else {
+                continue;
+            };
+            if index < DIR && number == format!("{index:03}") {
+                require_regular_or_missing(&item.path())?;
+                old_chunks.push(item.path());
+            }
+        }
+        require_regular_or_missing(path)?;
+        let stage = loop {
+            let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let candidate = parent.join(format!(".minify-vpk-stage-{}-{id}", std::process::id()));
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let result = (|| -> Result<()> {
+            let staged_dir = stage.join(filename);
+            self.write(&staged_dir, chunk_size)?;
+            let mut chunks = Vec::new();
+            for item in fs::read_dir(&stage)? {
+                let item = item?;
+                if item.file_name() != filename {
+                    chunks.push((item.path(), parent.join(item.file_name())));
+                }
+            }
+            for (_, dest) in &chunks {
+                require_regular_or_missing(dest)?;
+            }
+            let new_chunks: BTreeSet<_> = chunks.iter().map(|(_, dest)| dest.clone()).collect();
+            // Publish the directory file last, once all new chunks are in place.
+            for (source, dest) in chunks {
+                fs::rename(source, dest)?;
+            }
+            fs::rename(staged_dir, path)?;
+            for old in old_chunks {
+                if !new_chunks.contains(&old) {
+                    fs::remove_file(old)?;
+                }
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&stage);
+        result
+    }
+
+    /// Write a v2 archive. Output files must not already exist.
+    pub fn write(&self, path: impl AsRef<Path>, chunk_size: Option<u64>) -> Result<()> {
+        let path = path.as_ref();
+        if chunk_size == Some(0) {
+            return Err(invalid("zero chunk size"));
+        }
+        // Scan once for sizes and checksums, then stream again into the output.
+        let mut records = Vec::new();
+        let mut index = 0_u16;
+        let mut offset = 0_u64;
+        for (name, source) in &self.files {
+            let mut reader = source.reader()?;
+            let mut crc = Crc::new();
+            let mut size = 0_u64;
+            let mut buf = [0; BUFFER];
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                size = size
+                    .checked_add(n as u64)
+                    .ok_or_else(|| invalid("file too large"))?;
+                crc.update(&buf[..n]);
+            }
+            if size > u64::from(u32::MAX) {
+                return Err(invalid("file too large"));
+            }
+            let limit = chunk_size
+                .unwrap_or(u64::from(u32::MAX))
+                .min(u64::from(u32::MAX));
+            if offset != 0 && offset + size > limit {
+                if chunk_size.is_none() {
+                    return Err(invalid("data section too large"));
+                }
+                index = index
+                    .checked_add(1)
+                    .filter(|i| *i < DIR)
+                    .ok_or_else(|| invalid("too many chunks"))?;
+                offset = 0;
+            }
+            let archive = if chunk_size.is_some() { index } else { DIR };
+            records.push((
+                name.as_str(),
+                source,
+                crc.finish(),
+                archive,
+                offset as u32,
+                size as u32,
+            ));
+            offset += size;
+        }
+        let mut archive_sizes = BTreeMap::<u16, u64>::new();
+        for &(_, _, _, archive, offset, size) in &records {
+            if archive == DIR {
+                continue;
+            }
+            let end = u64::from(offset) + u64::from(size);
+            let total = archive_sizes.entry(archive).or_default();
+            *total = (*total).max(end);
+        }
+        let block_count: u64 = archive_sizes
+            .values()
+            .map(|size| size.div_ceil(HASH_BLOCK))
+            .sum();
+        let hash_size =
+            u32::try_from(block_count * 28).map_err(|_| invalid("chunk hash section too large"))?;
+        let mut tree = Vec::new();
+        type Record = (u32, u16, u32, u32);
+        let mut groups: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Record>>> = BTreeMap::new();
+        for &(name, _, crc, archive, offset, size) in &records {
+            let (dir, filename) = name.rsplit_once('/').unwrap_or((" ", name));
+            let (stem, ext) = filename
+                .rsplit_once('.')
+                .filter(|(s, e)| !s.is_empty() && !e.is_empty())
+                .unwrap_or((filename, " "));
+            groups
+                .entry(ext)
+                .or_default()
+                .entry(dir)
+                .or_default()
+                .insert(stem, (crc, archive, offset, size));
+        }
+        for (ext, dirs) in groups {
+            put_string(&mut tree, ext);
+            for (dir, files) in dirs {
+                put_string(&mut tree, dir);
+                for (name, (crc, archive, offset, size)) in files {
+                    put_string(&mut tree, name);
+                    tree.extend_from_slice(&crc.to_le_bytes());
+                    tree.extend_from_slice(&0_u16.to_le_bytes());
+                    tree.extend_from_slice(&archive.to_le_bytes());
+                    tree.extend_from_slice(&offset.to_le_bytes());
+                    tree.extend_from_slice(&size.to_le_bytes());
+                    tree.extend_from_slice(&0xffff_u16.to_le_bytes());
+                }
+                tree.push(0);
+            }
+            tree.push(0);
+        }
+        tree.push(0);
+        let tree_size = u32::try_from(tree.len()).map_err(|_| invalid("tree too large"))?;
+        let data_size = if chunk_size.is_none() {
+            offset as u32
+        } else {
+            0
+        };
+        let mut created = Vec::new();
+        let result = (|| -> Result<()> {
+            let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+            created.push(path.to_path_buf());
+            let mut dir = HashWriter {
+                inner: BufWriter::new(file),
+                hash: Md5::new(),
+            };
+            for n in [MAGIC, 2, tree_size, data_size, hash_size, 48, 0] {
+                dir.write_all(&n.to_le_bytes())?;
+            }
+            dir.write_all(&tree)?;
+            let mut chunk: Option<(u16, BufWriter<File>)> = None;
+            let mut hashes = BlockHashes::default();
+            for (_, source, expected, archive, _, size) in records {
+                hashes.start(archive);
+                let writer: &mut dyn Write = if archive == DIR {
+                    &mut dir
+                } else {
+                    if chunk.as_ref().map(|(i, _)| *i) != Some(archive) {
+                        if let Some((_, mut old)) = chunk.take() {
+                            old.flush()?;
+                        }
+                        let name = chunk_path(path, archive)?;
+                        let file = OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&name)?;
+                        created.push(name);
+                        chunk = Some((archive, BufWriter::new(file)));
+                    }
+                    &mut chunk.as_mut().ok_or_else(|| invalid("missing chunk"))?.1
+                };
+                let mut reader = source.reader()?;
+                let mut crc = Crc::new();
+                let mut blocks = BlockWriter {
+                    writer,
+                    hashes: &mut hashes,
+                };
+                copy_crc(&mut reader, &mut blocks, u64::from(size), &mut crc)?;
+                let mut extra = [0];
+                if reader.read(&mut extra)? != 0 || crc.finish() != expected {
+                    return Err(invalid("source changed during build"));
+                }
+            }
+            if let Some((_, mut file)) = chunk {
+                file.flush()?;
+            }
+            hashes.finish_block();
+            if hashes.records.len() != hash_size as usize {
+                return Err(invalid("chunk hash size mismatch"));
+            }
+            dir.write_all(&hashes.records)?;
+            dir.write_all(&md5::digest(&tree))?;
+            dir.write_all(&md5::digest(&hashes.records))?;
+            let whole_hash = dir.hash.clone().finish();
+            dir.write_all(&whole_hash)?;
+            dir.flush()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            for name in created {
+                let _ = fs::remove_file(name);
+            }
+        }
+        result
+    }
+}
+
+fn require_regular_or_missing(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            Err(invalid("output is not a regular file"))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+fn put_string(out: &mut Vec<u8>, value: &str) {
+    out.extend_from_slice(value.as_bytes());
+    out.push(0);
+}

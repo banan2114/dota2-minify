@@ -1,6 +1,7 @@
 import type { Announcement } from "./types";
 
-export const ANNOUNCEMENTS_URL = "https://egezenn.github.io/dota2-minify/announcements.json";
+export const ANNOUNCEMENTS_URL =
+  "https://raw.githubusercontent.com/banan2114/dota2-minify/main/docs/announcements.json";
 export const STATE_KEY = "announcements_seen";
 
 export function getAnnouncementId(ann: Announcement): string {

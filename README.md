@@ -1,3 +1,13 @@
+# Unofficial fork
+
+This repository is an unofficial fork of [Egezenn/dota2-minify](https://github.com/Egezenn/dota2-minify). The original code, the mods and the documentation are his work; this fork only carries fixes on top of it, published as is.
+
+What is different here: releases come from this repository only, the updater downloads from here and checks the checksum of what it gets, and updating or uninstalling no longer throws away your mods, config and downloaded tools.
+
+If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues) instead of the original project. The original author is not involved in this fork; if you want to support him, his links are in the badges below.
+
+---
+
 <div align="center">
 
 # [Dota2 Minify](https://egezenn.github.io/dota2-minify)
@@ -101,6 +111,7 @@ This project wouldn't be available without the work of the community. Thanks to 
 | [`Mute Taunt Sounds`](./Minify/mods/Mute%20Taunt%20Sounds)                                | [robbyz512](https://github.com/robbyz512)          |                                                                                                              |
 | [`Mute Voice Line Sounds`](./Minify/mods/Mute%20Voice%20Line%20Sounds)                    | [robbyz512](https://github.com/robbyz512)          |                                                                                                              |
 | [`OpenDotaGuides Guides`](./Minify/mods/OpenDotaGuides%20Guides)                          | [Egezenn](https://github.com/Egezenn)              | [Project](https://github.com/Egezenn/OpenDotaGuides)                                                         |
+| [`Random Tweaks`](./Minify/mods/Random%20Tweaks)                                          | [Egezenn](https://github.com/Egezenn)              |                                                                                                              |
 | [`Remove Foliage`](./Minify/mods/Remove%20Foliage)                                        | [robbyz512](https://github.com/robbyz512)          |                                                                                                              |
 | [`Remove Hero Renders`](./Minify/mods/Remove%20Hero%20Renders)                            | [Egezenn](https://github.com/Egezenn)              |                                                                                                              |
 | [`Remove Main Menu Background`](./Minify/mods/Remove%20Main%20Menu%20Background)          | [Egezenn](https://github.com/Egezenn)              |                                                                                                              |
@@ -117,7 +128,6 @@ This project wouldn't be available without the work of the community. Thanks to 
 | [`Stat Site Buttons`](./Minify/mods/Stat%20Site%20Buttons)                                | [Egezenn](https://github.com/Egezenn)              | Generalized off of `Dotabuff in Profiles` by [yujin sharingan](https://discord.com/users/234341830647480321) |
 | [`Transparent HUD`](./Minify/mods/Transparent%20HUD)                                      | [ZerdacK](https://github.com/DotaModdingCommunity) | [Egezenn](https://github.com/Egezenn)                                                                        |
 | [`Tree Mod`](./Minify/mods/Tree%20Mod)                                                    | [robbyz512](https://github.com/robbyz512)          |                                                                                                              |
-| [`User Styles`](./Minify/mods/User%20Styles)                                              | [Egezenn](https://github.com/Egezenn)              |                                                                                                              |
 
 | Mod Depots                                                            | Author                                | Other                                                                                                                                                                                                                                  |
 | --------------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

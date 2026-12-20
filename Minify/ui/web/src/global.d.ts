@@ -22,10 +22,17 @@ declare global {
           }>
         >;
         is_patching: () => Promise<boolean>;
+        get_patch_status: (refresh?: boolean) => Promise<{
+          game_found: boolean;
+          patched: boolean;
+          paks: number;
+          game_updated: boolean;
+          enabled_mods: number;
+        }>;
         is_debug_env: () => Promise<boolean>;
         is_frozen: () => Promise<boolean>;
         get_version: () => Promise<string>;
-        perform_update: (url: string) => Promise<boolean>;
+        perform_update: (url: string, sha256?: string) => Promise<boolean>;
         get_mods: () => Promise<
           Array<{
             name: string;
@@ -34,6 +41,7 @@ declare global {
             always?: boolean;
             untickable?: boolean;
             preview?: string | null;
+            conflicts?: string[];
           }>
         >;
         get_mod_details: (
@@ -59,6 +67,7 @@ declare global {
         set_game_language: (lang: string) => Promise<boolean>;
         set_mods: (data: Record<string, boolean>) => Promise<boolean>;
         start_patch: () => Promise<{ status: string }>;
+        cancel_patch: () => Promise<{ status: string }>;
         start_uninstall: (remove_everything?: boolean) => Promise<{ status: string }>;
         open_url?: (url: string) => Promise<void> | void;
         shutdown_host?: () => Promise<boolean>;
@@ -77,12 +86,16 @@ declare global {
         get_settings: () => Promise<{
           schema: Array<{
             key: string;
+            value_key?: string;
             text: string;
             type: string;
             default?: any;
             mod?: string | null;
-            mod_display_name?: string;
+            mod_display_name?: string | null;
+            plugin?: string | null;
             force?: boolean;
+            advanced?: boolean;
+            info?: string;
             items?: Array<string | { value: string; label: string }>;
             var_type?: "int" | "float";
             step?: number;
@@ -105,7 +118,7 @@ declare global {
         download_workshop_tools?: () => Promise<boolean>;
         get_legacy_mods?: () => Promise<string[]>;
         import_legacy_mods?: (import_mods?: boolean) => Promise<Record<string, any>>;
-        get_install_kind?: () => Promise<"installed" | "portable" | "source" | string>;
+        get_install_kind?: () => Promise<"installed" | "portable" | "linux" | "source" | string>;
         get_plugin_tabs?: () => Promise<
           Array<{
             id: string;
@@ -119,7 +132,7 @@ declare global {
       };
     };
     onLogReceived?: (logEntry: { text: string; type: string; timestamp?: string }) => void;
-    onPatchStatusChange?: (status: boolean) => void;
+    onPatchStatusChange?: (status: boolean, job?: string) => void;
     onDownloadProgress?: (data: {
       id: string;
       name: string;

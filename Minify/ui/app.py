@@ -46,6 +46,9 @@ class Api:
     def start_patch(self) -> Dict[str, Any]:
         return self.patch_service.start_patch()
 
+    def cancel_patch(self) -> Dict[str, Any]:
+        return self.patch_service.cancel_patch()
+
     def start_uninstall(self, remove_everything: bool = False) -> Dict[str, Any]:
         return self.patch_service.start_uninstall(remove_everything)
 
@@ -85,6 +88,9 @@ class Api:
     def is_patching(self) -> bool:
         return self.patch_service.is_patching()
 
+    def get_patch_status(self, refresh: bool = False) -> Dict[str, Any]:
+        return self.patch_service.get_status(refresh)
+
     def get_logs(self) -> List[Dict[str, Any]]:
         return self.patch_service.get_logs()
 
@@ -113,7 +119,9 @@ class Api:
         return bool(base.FROZEN)
 
     def get_version(self) -> str:
-        return base.VERSION
+        # `DISPLAY_VERSION`, not `VERSION`: the update check compares it against release
+        # tags, so a fork build versioned `2.0.2-patched.1` can offer `2.0.2-patched.2`.
+        return base.DISPLAY_VERSION
 
     @staticmethod
     def is_portable() -> bool:
@@ -126,24 +134,26 @@ class Api:
         """Reports how this build was installed so the updater picks the matching package.
 
         - "installed": Windows installer build (`Minify-Setup-*.exe` supports in-place updates)
-        - "portable": standalone/portable build (Windows portable or Linux archive)
+        - "portable": Windows standalone build (`Minify-Portable-*.exe`)
+        - "linux": frozen Linux build (the release archive; updates are manual)
         - "source": running from a source checkout
         """
         if not base.FROZEN:
             return "source"
         if not base.is_win:
-            return "portable"
+            return "linux"
         return "portable" if Api.is_portable() else "installed"
 
-    def perform_update(self, url: str) -> bool:
+    def perform_update(self, url: str, sha256: Optional[str] = None) -> bool:
         # Without a setup executable (portable copy, Linux, or only a release page link)
         # the safe path is to let the user download the matching package manually.
         if not base.is_win or self.is_portable() or not url.split("?")[0].lower().endswith(".exe"):
             import webbrowser
 
-            webbrowser.open(base.github_io)
+            webbrowser.open(base.github_latest)
             return False
 
+        import subprocess
         import tempfile
         import threading
         import time
@@ -165,7 +175,9 @@ class Api:
                 name=installer_name,
                 task_id="app-update",
                 emit_progress=True,
+                expected_sha256=sha256,
             )
+
             if not (success and os.path.exists(installer_path)):
                 output.add_text("Update download failed.", msg_type="error")
                 return
@@ -177,7 +189,8 @@ class Api:
             # downloaded tools and Workshop Tools are preserved (see scripts/installer.iss).
             args = [
                 installer_path,
-                "/SILENT",
+                "/VERYSILENT",
+                "/SUPPRESSMSGBOXES",
                 "/CLOSEAPPLICATIONS",
                 "/NORESTART",
                 f"/LOG={update_log}",
@@ -192,6 +205,13 @@ class Api:
             except Exception as e:
                 log.write_crashlog(f"Failed to launch installer: {e}")
                 output.add_text(f"Failed to launch installer: {e}", msg_type="error")
+                # Without this the update modal stays on "launching" with every button
+                # disabled, while the app is still open behind it.
+                try:
+                    size = os.path.getsize(installer_path)
+                except OSError:
+                    size = 0
+                output.emit_download_progress("app-update", installer_name, size, size, "error", str(e))
                 return
 
             # Give the installer a moment to start before releasing file handles.
@@ -262,12 +282,16 @@ class Api:
         return helper.extract_workshop_tools()
 
     def _pending_legacy_mod_dirs(self) -> List[Path]:
-        """Lists `mods_old_*` backup folders left behind by older installers."""
+        """Lists `mods_old_*` backup folders left behind by older installers, newest first.
+
+        The folder name embeds the timestamp of the update that created it, so the newest
+        backup holds the most recent copy of a mod and must win over older ones.
+        """
         states = utils.read_states()
         handled = states.get("legacy_mods_handled") if isinstance(states, dict) else None
-        handled = handled if isinstance(handled, list) else []
+        handled = [name for name in handled if isinstance(name, str)] if isinstance(handled, list) else []
         try:
-            candidates = sorted(Path(base.base_dir).glob("mods_old_*"))
+            candidates = sorted(Path(base.base_dir).glob("mods_old_*"), reverse=True)
         except OSError:
             return []
         return [path for path in candidates if path.is_dir() and path.name not in handled]
@@ -311,20 +335,31 @@ class Api:
 
             for source in children:
                 destination = mods_dir / source.name
+                entry = f"{backup_dir.name}/{source.name}"
+                is_collision = destination.exists()
                 try:
-                    if not import_mods:
-                        fs.remove_path(str(source))
-                        removed.append(f"{backup_dir.name}/{source.name}")
-                    elif destination.exists():
+                    if is_collision:
+                        # Parked instead of deleted: the offer only lists the mods that do
+                        # not collide, so the user never agreed to lose these.
                         target = mods_dir / LEGACY_BACKUP_DIR_NAME / backup_dir.name / source.name
                         fs.create_dirs(str(target.parent))
                         fs.move_path(str(source), str(target))
-                        backed_up.append(f"{backup_dir.name}/{source.name}")
-                    else:
+                        backed_up.append(entry)
+                    elif import_mods:
                         fs.move_path(str(source), str(destination))
-                        migrated.append(source.name)
+                        if source.exists():
+                            # `move_path` swallows errors: keep the folder for the next start.
+                            backed_up.append(entry)
+                        else:
+                            migrated.append(source.name)
+                    else:
+                        fs.remove_path(str(source))
+                        if source.exists():
+                            backed_up.append(entry)
+                        else:
+                            removed.append(entry)
                 except OSError:
-                    backed_up.append(f"{backup_dir.name}/{source.name}")
+                    backed_up.append(entry)
 
             # Only forget the backup folder once nothing is left inside it, otherwise
             # keep offering the leftovers on the next start instead of losing them.
@@ -337,7 +372,7 @@ class Api:
         if handled:
             states = utils.read_states()
             previous = states.get("legacy_mods_handled") if isinstance(states, dict) else None
-            previous = previous if isinstance(previous, list) else []
+            previous = [name for name in previous if isinstance(name, str)] if isinstance(previous, list) else []
             utils.write_states("legacy_mods_handled", sorted({*previous, *handled}))
 
         return {"migrated": migrated, "backed_up": backed_up, "removed": removed}
@@ -701,6 +736,10 @@ def _stop_local_server(server: ThreadingHTTPServer) -> None:
         serve_thread.join(timeout=5)
 
 
+# The interface sends mod maps and settings; anything larger is not a request we made.
+MAX_REQUEST_BYTES = 1 << 20
+
+
 def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
     def _host_file_urls(value: Any) -> Any:
         if isinstance(value, str) and value.startswith("file://"):
@@ -746,12 +785,32 @@ def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
                 self.directory = base.plugins_dir
             super().do_GET()
 
+        def _origin_is_ours(self) -> bool:
+            """The API starts patches and empties folders: only our own page may call it."""
+            site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+            if site and site not in ("same-origin", "none"):
+                return False
+            origin = self.headers.get("Origin")
+            if origin is None:  # not a browser request, so not a cross-site one
+                return True
+            port = self.server.server_port
+            return origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
         def do_POST(self) -> None:
             if self.path != "/api":
                 self.send_error(404)
                 return
+            if not self._origin_is_ours():
+                self.send_error(403, "Cross-site requests are not allowed")
+                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length > MAX_REQUEST_BYTES:
+                self.send_error(413, "Request too large")
+                return
+            try:
                 request = json.loads(self.rfile.read(length))
                 method_name = request["method"]
                 method = getattr(api, method_name)
@@ -772,7 +831,9 @@ def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
     handler = LocalHandler
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
-    serve_thread = threading.Thread(target=server.serve_forever, daemon=False, name="minify-http-server")
+    serve_thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=False, name="minify-http-server"
+    )
     server._serve_thread = serve_thread
     serve_thread.start()
     return server

@@ -1,6 +1,9 @@
 import type { UpdateInfo } from "./types";
 
-export const GITHUB_RELEASES_URL = "https://api.github.com/repos/Egezenn/dota2-minify/releases";
+// Patched fork build: updates must come from this repository, otherwise the app would
+// offer an upstream release that silently drops the data-safety patch.
+export const GITHUB_RELEASES_URL = "https://api.github.com/repos/banan2114/dota2-minify/releases";
+const RELEASES_PAGE = "https://github.com/banan2114/dota2-minify/releases/tag";
 
 export async function getAppVersion(): Promise<string | null> {
   try {
@@ -16,12 +19,12 @@ export async function getAppVersion(): Promise<string | null> {
   return null;
 }
 
-export type InstallKind = "installed" | "portable" | "source" | "unknown";
+export type InstallKind = "installed" | "portable" | "linux" | "source" | "unknown";
 
 export async function getInstallKind(): Promise<InstallKind> {
   try {
     const kind = await window.pywebview?.api?.get_install_kind?.();
-    if (kind === "installed" || kind === "portable" || kind === "source") {
+    if (kind === "installed" || kind === "portable" || kind === "linux" || kind === "source") {
       return kind;
     }
   } catch (e) {
@@ -33,6 +36,8 @@ export async function getInstallKind(): Promise<InstallKind> {
 interface ReleaseAsset {
   name?: string;
   browser_download_url?: string;
+  /** `sha256:<hex>` for assets uploaded recently. */
+  digest?: string;
 }
 
 /**
@@ -60,7 +65,7 @@ export function pickReleaseAsset(assets: ReleaseAsset[], kind: InstallKind): Rel
     return byPattern(/portable.*\.exe$/) ?? anyExe() ?? usable[0];
   }
 
-  // Source checkouts and Linux archives: the zip is the only usable package.
+  // Linux builds and source checkouts: the zip is the only usable package.
   return byPattern(/\.zip$/) ?? anyExe() ?? usable[0];
 }
 
@@ -176,10 +181,15 @@ export async function checkForUpdates(
         }
 
         let downloadUrl = "";
+        let downloadSha256: string | undefined;
         if (Array.isArray(rel.assets)) {
           const chosen = pickReleaseAsset(rel.assets, installKind);
           if (chosen?.browser_download_url) {
             downloadUrl = chosen.browser_download_url;
+          }
+          // GitHub reports `sha256:<hex>`; anything else is left unverified.
+          if (typeof chosen?.digest === "string" && chosen.digest.toLowerCase().startsWith("sha256:")) {
+            downloadSha256 = chosen.digest.slice("sha256:".length).trim();
           }
         }
 
@@ -188,8 +198,9 @@ export async function checkForUpdates(
           currentVersion: cleanVersion(current),
           title: rel.name || `Release v${remoteVer}`,
           body: rel.body || "",
-          releaseUrl: rel.html_url || `https://github.com/Egezenn/dota2-minify/releases/tag/${tag}`,
+          releaseUrl: rel.html_url || `${RELEASES_PAGE}/${tag}`,
           downloadUrl: downloadUrl || rel.html_url,
+          downloadSha256,
           isPrerelease: isPre,
           publishedAt: rel.published_at,
         };

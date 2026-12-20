@@ -1,1 +1,26 @@
-{}
+{
+  "button_close": "Закрити",
+  "button_install": "ВСТАНОВИТИ",
+  "button_installing": "ВСТАНОВЛЕННЯ...",
+  "button_refresh_data": "Оновити дані",
+  "button_remove": "ВИДАЛИТИ",
+  "button_removing": "ВИДАЛЕННЯ...",
+  "button_update": "ОНОВИТИ",
+  "button_updating": "ОНОВЛЕННЯ...",
+  "label_disable_mod": "Вимкнути мод",
+  "label_enable_mod": "Увімкнути мод",
+  "label_loading_categories": "Завантажую категорії...",
+  "label_loading_mods": "Завантажую моди...",
+  "label_no_mods_found": "У цій категорії модів немає.",
+  "label_no_preview": "БЕЗ ПРЕВ'Ю",
+  "label_preview": "Прев'ю",
+  "label_select_category": "Виберіть категорію",
+  "placeholder_search_categories": "Пошук категорій...",
+  "placeholder_search_mods": "Пошук модів...",
+  "setting_d2pfx_auto_refresh_catalogue": "Автооновлення каталогу D2PFX",
+  "setting_d2pfx_filter_anime": "Фільтрувати аніме-моди (D2PFX)",
+  "setting_d2pfx_filter_nsfw": "Фільтрувати 18+ моди (D2PFX)",
+  "tab_d2pfx": "Браузер D2PFX",
+  "title_click_to_close": "Натисніть, щоб закрити",
+  "title_click_to_preview": "Натисніть, щоб переглянути зображення"
+}

@@ -1,1 +1,26 @@
-{}
+{
+  "button_close": "Cerrar",
+  "button_install": "INSTALAR",
+  "button_installing": "INSTALANDO...",
+  "button_refresh_data": "Actualizar datos",
+  "button_remove": "QUITAR",
+  "button_removing": "QUITANDO...",
+  "button_update": "ACTUALIZAR",
+  "button_updating": "ACTUALIZANDO...",
+  "label_disable_mod": "Desactivar el mod",
+  "label_enable_mod": "Activar el mod",
+  "label_loading_categories": "Cargando las categorías...",
+  "label_loading_mods": "Cargando los mods...",
+  "label_no_mods_found": "No hay mods en esta categoría.",
+  "label_no_preview": "SIN VISTA PREVIA",
+  "label_preview": "Vista previa",
+  "label_select_category": "Elige una categoría",
+  "placeholder_search_categories": "Buscar categorías...",
+  "placeholder_search_mods": "Buscar mods...",
+  "setting_d2pfx_auto_refresh_catalogue": "Actualizar el catálogo D2PFX automáticamente",
+  "setting_d2pfx_filter_anime": "Filtrar los mods de anime (D2PFX)",
+  "setting_d2pfx_filter_nsfw": "Filtrar los mods +18 (D2PFX)",
+  "tab_d2pfx": "Navegador D2PFX",
+  "title_click_to_close": "Haz clic para cerrar",
+  "title_click_to_preview": "Haz clic para ver la imagen"
+}

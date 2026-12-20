@@ -5,8 +5,15 @@ import os
 import platform
 import sys
 
+# Upstream release this fork is based on. Keep it in sync with upstream: community mods are
+# matched against this exact string, so it must not carry a suffix.
 VERSION = "2.0.2"
-TITLE = f"Minify {VERSION}"
+# Fork build marker. Bumped with every fork release; the updater compares this against the
+# release tag, which is how a fork build offers its own updates without pretending to be
+# upstream. Leave empty for a pristine upstream build.
+BUILD_TAG = "patched.4"
+DISPLAY_VERSION = f"{VERSION}-{BUILD_TAG}" if BUILD_TAG else VERSION
+TITLE = f"Minify {DISPLAY_VERSION}"
 
 OS = platform.system()
 MACHINE = platform.machine().lower()
@@ -19,7 +26,7 @@ is_mac = True if OS == "Darwin" else False
 FROZEN = getattr(sys, "frozen", False)
 HEADLESS = True
 
-OWNER = "Egezenn"
+OWNER = "banan2114"
 REPO = "dota2-minify"
 
 
@@ -114,4 +121,3 @@ discord = "https://discord.com/invite/9867CPv7cy"
 telegram = "https://t.me/dota2minify"
 github = f"https://github.com/{OWNER}/{REPO}"
 github_latest = github + "/releases/latest"
-github_io = f"https://{OWNER}.github.io/{REPO}"

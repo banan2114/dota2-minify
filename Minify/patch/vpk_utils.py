@@ -4,10 +4,11 @@ import os
 import shutil
 import struct
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 import vpk
-from core import base, config, constants, fs, log, output, utils
+from core import base, config, constants, fs, log, output, parallel, timing, utils
+
+from patch import vpk_native
 
 DEFAULT_VPK_CHUNK_SIZE = 100 * 1024 * 1024
 VPK_ARCHIVE_MD5_CHUNK_SIZE = 1024 * 1024
@@ -19,6 +20,11 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
     Each external archive is capped at chunk_size bytes. When chunk_size is None,
     file data is embedded in the directory VPK.
     """
+    # The Rust helper takes the whole job when it can; on any refusal the code below
+    # builds the same archive family in Python.
+    if vpk_native.pack(source_dir, output_vpk_dir_path, chunk_size):
+        return
+
     base_name = os.path.splitext(output_vpk_dir_path)[0]
     chunk_prefix = base_name[:-4] if base_name.endswith("_dir") else base_name
     output_dir = os.path.dirname(output_vpk_dir_path) or "."
@@ -167,9 +173,25 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
         f.write(file_checksum.digest())
 
 
+@timing.timed("vpk extract")
 def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
     if isinstance(paths, str):
         paths = [paths]
+
+    # The Rust helper takes the whole job when it can; anything it refuses (a path that
+    # is not in the archive, a binary that is older than the archive) falls back to the
+    # Python reader below, which also reports the missing entries.
+    pending = [path for path in paths if not os.path.exists(os.path.join(path_to_extract_to, path))]
+    if pending and vpk_native.extract(getattr(vpk_to_extract_from, "vpk_path", None), path_to_extract_to, paths):
+        for path in pending:
+            output.add_text("&extracting_terminal", path, indent=True)
+        return
+
+    # A refused job may have written some of the files before giving up. They did not
+    # exist before this call, so dropping them costs nothing and stops the reader below
+    # from skipping a half-written file just because something with that name is there.
+    for path in pending:
+        fs.remove_path(os.path.join(path_to_extract_to, path))
 
     vpk_lock = threading.Lock()
 
@@ -185,10 +207,10 @@ def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
             else:
                 log.write_warning(f"File not found in VPK: {path}")
 
-    with ThreadPoolExecutor() as executor:
-        executor.map(extract_file, paths)
+    parallel.run_parallel(extract_file, paths, "Extraction")
 
 
+@timing.timed("vpk dump")
 def dump(vpk_obj, output_dir, check_exists=True):
     for filepath in vpk_obj:
         # Sanitize filepath to prevent invalid characters or quotes

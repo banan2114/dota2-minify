@@ -2,6 +2,8 @@
   import { onDestroy, onMount } from "svelte";
   import { marked } from "marked";
   import markedAlert from "marked-alert";
+  import { X } from "lucide-svelte";
+
   import { t } from "../i18n";
 
   export let isOpen: boolean = false;
@@ -50,7 +52,9 @@
     <div class="modal-card">
       <div class="modal-header">
         <h3>About</h3>
-        <button class="close-btn" on:click={handleClose}>✕</button>
+        <button class="close-btn" type="button" aria-label="Close" on:click={handleClose}>
+          <X size={14} />
+        </button>
       </div>
 
       <div class="modal-tabs">
@@ -88,7 +92,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -99,11 +103,11 @@
     width: 800px;
     max-width: 90vw;
     max-height: 90vh;
-    background: var(--modal-bg, #fff);
-    border: 1px solid var(--modal-border, #000);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .modal-header {
@@ -111,8 +115,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .modal-header h3 {
@@ -124,7 +128,7 @@
   .close-btn {
     border: none;
     background: transparent;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: bold;
     cursor: pointer;
@@ -135,14 +139,14 @@
     display: flex;
     gap: 4px;
     padding: 8px 12px 0 12px;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
   }
 
   .tab-btn {
-    border: 1px solid var(--btn-border, #000);
+    border: 1px solid var(--btn-border);
     border-bottom: none;
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     padding: 4px 12px;
     font-size: 12px;
     cursor: pointer;
@@ -150,9 +154,9 @@
   }
 
   .tab-btn.active {
-    background: var(--accent, #ffd55e);
-    color: #fff;
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 
   .modal-body {
@@ -169,7 +173,7 @@
     white-space: pre-wrap;
     word-break: break-word;
     margin: 0;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     line-height: 1.4;
   }
 
@@ -177,7 +181,7 @@
     font-size: 12px;
     line-height: 1.5;
     overflow-wrap: break-word;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .markdown-content :global(h1),
@@ -224,7 +228,7 @@
   }
 
   .markdown-content :global(a) {
-    color: var(--accent, #ffd55e);
+    color: var(--accent-ink);
     text-decoration: underline;
   }
 
@@ -235,31 +239,31 @@
 
   .markdown-content :global(hr) {
     border: none;
-    border-top: 1px solid var(--border-color, #000);
+    border-top: 1px solid var(--border-color);
     margin: 12px 0;
   }
 
   .markdown-content :global(blockquote) {
     margin: 8px 0;
     padding: 4px 12px;
-    border-left: 4px solid var(--border-color, #000);
-    background: var(--bg-secondary, #f8f9fa);
+    border-left: 4px solid var(--border-color);
+    background: var(--bg-secondary);
   }
 
   .markdown-content :global(code) {
     font-family: "Consolas", "Courier New", monospace;
     font-size: 11px;
     padding: 1px 4px;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-secondary, #f8f9fa);
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
   }
 
   .markdown-content :global(pre) {
     margin: 8px 0;
     padding: 8px 12px;
     overflow-x: auto;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-secondary, #f8f9fa);
+    border: 1px solid var(--border-color);
+    background: var(--bg-secondary);
   }
 
   .markdown-content :global(pre code) {
@@ -276,16 +280,16 @@
 
   .markdown-content :global(th),
   .markdown-content :global(td) {
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
     padding: 4px 8px;
   }
 
   .markdown-content :global(.markdown-alert) {
     margin: 8px 0;
     padding: 6px 10px;
-    border: 1px solid var(--border-color, #000);
-    border-left: 4px solid var(--border-color, #000);
-    background: var(--bg-secondary, #f8f9fa);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--border-color);
+    background: var(--bg-secondary);
   }
 
   .markdown-content :global(.markdown-alert-title) {
@@ -302,8 +306,8 @@
     justify-content: flex-end;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-top: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .btn {
@@ -312,9 +316,9 @@
     justify-content: center;
     height: 24px;
     padding: 0 12px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 12px;
     font-family: inherit;
     font-weight: bold;
@@ -324,13 +328,13 @@
   }
 
   .btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .btn-cancel {

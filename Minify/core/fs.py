@@ -1,5 +1,6 @@
 "Filesystem access"
 
+import hashlib
 import os
 import shlex
 import shutil
@@ -137,29 +138,64 @@ def backup_directory(source: str, backup: str):
         move_path(os.path.join(source, name), os.path.join(backup, name))
 
 
-def restore_directory(source: str, backup: str):
-    """Restore contents from backup into source, then remove backup."""
+def restore_directory(source: str, backup: str) -> bool:
+    """Restore contents from backup into source, then remove backup.
+
+    Items are copied rather than moved: the backup stays complete until everything is
+    back in place, so a retry (a mod uninstall can run more than once) restores the
+    whole set again instead of deleting originals that an earlier attempt already
+    moved out of the backup.
+    """
     if not os.path.exists(backup):
-        return
+        return False
     for name in os.listdir(source):
         remove_path(os.path.join(source, name))
+
+    failed = 0
     for name in os.listdir(backup):
-        move_path(os.path.join(backup, name), os.path.join(source, name))
+        original = os.path.join(backup, name)
+        target = os.path.join(source, name)
+        try:
+            if os.path.isdir(original):
+                shutil.copytree(original, target, dirs_exist_ok=True)
+            else:
+                shutil.copy2(original, target)
+        except (OSError, shutil.Error):
+            failed += 1
+            log.write_warning(f"Could not restore {target}")
 
-    # `move_path` swallows errors: if anything is left behind, the backup is the only
-    # copy of those files and must not be deleted.
+    if failed:
+        log.write_warning(f"Kept {backup}: {failed} item(s) could not be restored")
+        return False
+
+    # Everything is back in place, so the backup is only in the way now. Rename it out of
+    # the way *before* deleting: `remove_path` can fail half way and a partially deleted
+    # backup must never be left where the next restore would pick it up.
+    retired = f"{backup}.restored"
     try:
-        remaining = os.listdir(backup)
+        os.rename(backup, retired)
     except OSError:
-        return
-    if remaining:
-        log.write_warning(f"Could not restore {len(remaining)} item(s) from {backup}; keeping the backup")
-        return
+        log.write_warning(f"Restored {source} but could not retire {backup}")
+        return False
 
-    remove_path(backup)
+    remove_path(retired)
     parent = os.path.dirname(backup)
     if os.path.exists(parent) and not os.listdir(parent):
         remove_path(parent)
+    return True
+
+
+def _promote_download(part_path: str, target_path: str, attempts: int = 3) -> None:
+    """Moves a verified download into place, retrying while the target is still held."""
+    for attempt in range(attempts):
+        try:
+            os.replace(part_path, target_path)
+            return
+        except PermissionError:
+            # Antivirus and the previous installer keep the file open for a moment.
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.5)
 
 
 def download_file(
@@ -171,6 +207,7 @@ def download_file(
     task_id: Optional[str] = None,
     timeout: float = 30.0,
     retries: int = 1,
+    expected_sha256: Optional[str] = None,
 ) -> bool:
     """
     Downloads a file from url to target_path using requests.
@@ -222,6 +259,19 @@ def download_file(
             if total_size and encoding_is_identity and downloaded < total_size:
                 raise IOError(f"incomplete download: received {downloaded} of {total_size} bytes")
 
+            # The release API publishes a digest per asset. Checking it is what stops a
+            # corrupted or substituted download from ending up being executed.
+            if expected_sha256:
+                digest = hashlib.sha256()
+                with open(part_path, "rb") as handle:
+                    for block in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(block)
+                actual_sha256 = digest.hexdigest()
+                if actual_sha256 != expected_sha256.strip().lower():
+                    raise IOError(
+                        f"checksum mismatch: expected {expected_sha256[:16]}..., received {actual_sha256[:16]}..."
+                    )
+
             if emit_progress:
                 output.emit_download_progress(task_id, file_name, downloaded, total_size, "finished")
             if progress_tag:
@@ -232,9 +282,10 @@ def download_file(
                 else:
                     output.add_text(f"Downloading: {downloaded_mb:.2f} MB")
 
-            remove_path(target_path)
-            move_path(part_path, target_path)
-            return os.path.exists(target_path)
+            # The temporary file is in the same directory. Replace atomically so a
+            # failed promotion cannot destroy an existing installer.
+            _promote_download(part_path, target_path)
+            return True
         except Exception as e:
             err_msg = str(e)
             part_path = target_path + ".part"
@@ -253,14 +304,15 @@ def download_file(
     return False
 
 
-def _is_safe_archive_member(base_dir: str, member_name: str) -> bool:
-    """Returns False for archive entries that would end up outside `base_dir`."""
-    try:
-        target = os.path.abspath(os.path.join(base_dir, member_name))
-        return os.path.commonpath([base_dir, target]) == base_dir
-    except ValueError:
-        # Absolute entry on another drive (Windows) or an unresolvable name.
-        return False
+def _zip_members_need_sanitizing(zip_ref: zipfile.ZipFile) -> bool:
+    """True when an entry carries an absolute path or a `..` component."""
+    for member in zip_ref.infolist():
+        name = member.filename
+        if name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/"):
+            return True
+        if len(name) > 1 and name[1] == ":":
+            return True
+    return False
 
 
 def extract_archive(archive_path: str, extract_dir: str = ".", target_file: Optional[str] = None) -> bool:
@@ -272,37 +324,31 @@ def extract_archive(archive_path: str, extract_dir: str = ".", target_file: Opti
     try:
         if archive_path.endswith(".zip"):
             with zipfile.ZipFile(archive_path) as zip_ref:
+                # `ZipFile.extract` strips drive letters, leading slashes and `..`
+                # components, so entries cannot land outside `extract_dir`; the archive is
+                # still extracted in full instead of being refused entry by entry.
+                if _zip_members_need_sanitizing(zip_ref):
+                    output.add_text(
+                        "Archive contains entries with absolute paths or `..`; they are extracted inside the "
+                        "target folder",
+                        msg_type="warning",
+                    )
                 if target_file:
                     zip_ref.extract(target_file, path=extract_dir)
                 else:
-                    extract_dir_abs = os.path.abspath(extract_dir)
-                    for member in zip_ref.infolist():
-                        if not _is_safe_archive_member(extract_dir_abs, member.filename):
-                            output.add_text(f"Skipped unsafe archive entry: {member.filename}", msg_type="warning")
-                            continue
-                        zip_ref.extract(member, path=extract_dir)
+                    zip_ref.extractall(extract_dir)
         elif archive_path.endswith((".tar.gz", ".tgz")):
             with tarfile.open(archive_path, "r:gz") as tar:
-                extract_dir_abs = os.path.abspath(extract_dir)
-                safe_members = [
-                    member for member in tar.getmembers() if _is_safe_archive_member(extract_dir_abs, member.name)
-                ]
-
+                # The `data` filter rejects members that would escape the destination or
+                # install devices/special files; a rejection surfaces as a failed
+                # extraction instead of a half-unpacked folder.
                 if target_file:
                     try:
-                        member = tar.getmember(target_file)
-                        if member in safe_members:
-                            if hasattr(tarfile, "data_filter"):
-                                tar.extract(member, path=extract_dir, filter="data")
-                            else:
-                                tar.extract(member, path=extract_dir)
+                        tar.extract(tar.getmember(target_file), path=extract_dir, filter="data")
                     except KeyError:
                         pass
                 else:
-                    if hasattr(tarfile, "data_filter"):
-                        tar.extractall(path=extract_dir, members=safe_members, filter="data")
-                    else:
-                        tar.extractall(path=extract_dir, members=safe_members)
+                    tar.extractall(path=extract_dir, filter="data")
         else:
             output.add_text(f"Unsupported archive format: {archive_path}", msg_type="error")
             return False

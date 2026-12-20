@@ -29,11 +29,11 @@ Type: filesandordirs; Name: "{app}\vpk_merge"
 
 [Files]
 ; Files are upgraded over the previous installation: nothing else is removed, so user
-; mods, settings and downloaded tools survive. `User Styles/styling.css` is the one
+; mods, settings and downloaded tools survive. `Random Tweaks/styling.css` is the one
 ; shipped file that users are supposed to edit, so it is excluded here and only
 ; installed when it does not exist yet (see the entry below).
-Source: "dist\Minify\*"; DestDir: "{app}"; Excludes: "mods\User Styles\styling.css"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "dist\Minify\mods\User Styles\styling.css"; DestDir: "{app}\mods\User Styles"; Flags: onlyifdoesntexist
+Source: "dist\Minify\*"; DestDir: "{app}"; Excludes: "mods\Random Tweaks\styling.css"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\Minify\mods\Random Tweaks\styling.css"; DestDir: "{app}\mods\Random Tweaks"; Flags: onlyifdoesntexist
 
 [Run]
 Filename: "{app}\Minify.exe"; Flags: nowait postinstall

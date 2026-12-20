@@ -4,11 +4,16 @@ JSON(C) config files
 Interactions with main config and mod configs
 """
 
+import threading
 from typing import Any, Optional
 
 import jsonc
 
 from core import base, utils
+
+# Readers and writers run on several threads: the window, the patch thread and the
+# plugins. A read-modify-write has to be one step or one of them loses the other's key.
+_write_lock = threading.RLock()
 
 
 def read_json_file(path: str) -> dict:
@@ -20,18 +25,19 @@ def read_json_file(path: str) -> dict:
 
 
 def write_json_file(path: str, data: dict) -> None:
-    with utils.open_utf8R(path, "w") as file:
+    with utils.atomic_write_utf8(path) as file:
         jsonc.dump(data, file, indent=2)
 
 
 def update_json_file(path: str, key: str, value: Any) -> Any:
-    data = read_json_file(path)
-    data[key] = value
+    with _write_lock:
+        data = read_json_file(path)
+        data[key] = value
 
-    if path in (base.main_config_file_dir, base.mods_config_dir):
-        data = dict(sorted(data.items()))
+        if path in (base.main_config_file_dir, base.mods_config_dir):
+            data = dict(sorted(data.items()))
 
-    write_json_file(path, data)
+        write_json_file(path, data)
 
     return value
 
@@ -54,10 +60,10 @@ def get(key: str, default_value: Any = None) -> Any:
     if default_value is None:
         default_value = _get_default_setting(key)
 
-    if default_value is not None:
-        return update_json_file(base.main_config_file_dir, key, default_value)
-
-    return None
+    # A getter that writes is a getter nobody expects: it turned every read of a fresh
+    # key into a read-modify-write of the config file, on whichever thread happened to
+    # ask first. The default is returned as it is; it is stored once someone sets it.
+    return default_value
 
 
 def set(key: str, value: Any) -> Any:

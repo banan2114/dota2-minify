@@ -6,6 +6,7 @@
   export let always: boolean = false;
   export let untickable: boolean = false;
   export let preview: string | null | undefined = undefined;
+  export let conflict: boolean = false;
   export let ontoggle: (value: boolean) => void;
   export let onDetails: ((name: string) => void) | undefined = undefined;
 
@@ -38,6 +39,7 @@
 <div
   class="mod-card {always ? 'always-mod' : ''} {untickable ? 'untickable-mod' : ''}"
   class:active={!untickable && (enabled || always)}
+  class:conflict
   on:click={handleCardClick}
   role="button"
   tabindex="0"
@@ -54,7 +56,12 @@
   </div>
 
   <div class="card-footer">
-    <span class="mod-name" title={effectiveName}>{effectiveName}</span>
+    <span class="mod-name" title={effectiveName}>
+      {#if conflict}
+        <span class="conflict-badge" title={$t("conflicts_badge_hint")}>!</span>
+      {/if}
+      {effectiveName}
+    </span>
 
     <div class="mod-actions">
       {#if onDetails}
@@ -78,29 +85,48 @@
     display: flex;
     flex-direction: column;
     height: 100px;
-    border: 1px solid var(--card-border, #000);
+    border: 1px solid var(--card-border);
     cursor: pointer;
-    background: var(--card-bg, #fff);
-    color: var(--text-primary, #000);
+    background: var(--card-bg);
+    color: var(--text-primary);
     overflow: hidden;
     box-sizing: border-box;
     transition: border-color 0.15s ease;
   }
 
   .mod-card.active {
-    border-color: var(--accent, #ffd55e);
+    border-color: var(--accent);
+  }
+
+  .mod-card.conflict {
+    border-color: var(--log-error);
+  }
+
+  .conflict-badge {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 4px;
+    border: 1px solid var(--log-error);
+    background: var(--log-error);
+    color: #fff;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 11px;
+    text-align: center;
+    vertical-align: middle;
   }
 
   .mod-card.active .preview-container {
-    border-bottom-color: var(--accent, #ffd55e);
+    border-bottom-color: var(--accent);
   }
 
   .mod-card.always-mod {
-    background: var(--bg-secondary, #f4f4f4);
+    background: var(--bg-secondary);
   }
 
   .mod-card.always-mod .card-footer {
-    background: var(--bg-tertiary, #e8e8e8);
+    background: var(--bg-tertiary);
     opacity: 0.85;
   }
 
@@ -117,8 +143,8 @@
     height: 60px;
     width: 100%;
     overflow: hidden;
-    border-bottom: 1px solid var(--card-border, #000);
-    background: var(--card-preview-bg, #f0f0f0);
+    border-bottom: 1px solid var(--card-border);
+    background: var(--card-preview-bg);
     flex-shrink: 0;
   }
 
@@ -132,7 +158,7 @@
   .preview-placeholder {
     width: 100%;
     height: 100%;
-    background: var(--card-preview-bg, #f0f0f0);
+    background: var(--card-preview-bg);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -142,7 +168,7 @@
   .placeholder-letter {
     font-size: 32px;
     font-weight: 700;
-    color: var(--text-muted, #888888);
+    color: var(--text-muted);
     line-height: 1;
     text-transform: uppercase;
   }
@@ -154,7 +180,7 @@
     height: 40px;
     padding: 0 8px;
     gap: 6px;
-    background: var(--card-footer-bg, #fff);
+    background: var(--card-footer-bg);
     flex: 1;
   }
 
@@ -164,7 +190,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .mod-actions {
@@ -177,20 +203,20 @@
   .details-btn {
     padding: 2px 6px;
     font-size: 11px;
-    color: var(--btn-text, #000);
-    background: var(--btn-bg, #fff);
-    border: 1px solid var(--btn-border, #000);
+    color: var(--btn-text);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
     cursor: pointer;
   }
 
   .details-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .details-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   input[type="checkbox"] {

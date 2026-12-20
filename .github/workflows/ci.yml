@@ -2,9 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   lint-and-test:
@@ -42,13 +43,154 @@ jobs:
           npx --yes -p typescript tsc --project Minify/ui/web/tsconfig.json --noEmit
           npx --yes -p typescript tsc --project Minify/plugins/tsconfig.json --noEmit
 
+      # Warnings fail the build too: the UI is at zero, and it should stay there.
       - name: Run Svelte Check
         run: |
-          npx --yes svelte-check@3 --tsconfig Minify/ui/web/tsconfig.json
-          npx --yes svelte-check@3 --tsconfig Minify/plugins/tsconfig.json
+          npx --yes svelte-check@3 --tsconfig Minify/ui/web/tsconfig.json --threshold warning
+          npx --yes svelte-check@3 --tsconfig Minify/plugins/tsconfig.json --threshold warning
 
       - name: Run Ruff Check
         run: uv run ruff check Minify tests
 
       - name: Run Pytest
-        run: uv run pytest
+        # A failing test prints its own summary into the run annotations: the job log
+        # is a large download, and the one line that matters should be on the summary page.
+        run: |
+          set +e
+          uv run pytest -q > pytest-report.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            summary=$(grep -E "^(FAILED|ERROR)|^E  " pytest-report.txt | head -40 | tr '\n' ' ')
+            echo "::error title=pytest::${summary}"
+            tail -60 pytest-report.txt
+          fi
+          exit "$status"
+
+  # The Rust helper takes over VPK work when its binary is present, with the Python
+  # implementation kept as a fallback, so both sides are built and compared here.
+  rust:
+    runs-on: ${{ matrix.os }}
+    # A hanging test must not hold a runner for hours.
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: rust/minify-vpk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        shell: bash
+        # The job log is only readable from the runner, so a formatting failure is
+        # repeated as an annotation that shows what rustfmt would change.
+        run: |
+          if cargo fmt --check; then
+            exit 0
+          fi
+          cargo fmt
+          echo "::error title=rustfmt::$(git diff -U0 -- '*.rs' | tr '\n' ' ' | cut -c1-3000)"
+          exit 1
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run the crate tests
+        shell: bash
+        # Same reason as above: the failing assertions have to be readable afterwards.
+        run: |
+          if cargo test > cargo-test.log 2>&1; then
+            tail -3 cargo-test.log
+            exit 0
+          fi
+          message=$(tail -c 3000 cargo-test.log | tr '\n' ' ')
+          echo "::error title=cargo-test::${message}"
+          exit 1
+
+      - name: Build the helper binary
+        run: cargo build
+
+      - name: Install Python for the cross-check
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        working-directory: ${{ github.workspace }}
+        run: uv sync --group dev
+
+      - name: Cross-check the crate against the Python VPK library
+        working-directory: ${{ github.workspace }}
+        shell: bash
+        env:
+          MINIFY_VPK_BIN: ${{ github.workspace }}/rust/minify-vpk/target/debug/minify-vpk${{ runner.os == 'Windows' && '.exe' || '' }}
+        # The job log is only readable from the runner, so failures are repeated as
+        # annotations, which the API hands back for later inspection.
+        run: |
+          if [ ! -f "$MINIFY_VPK_BIN" ]; then
+            echo "::error title=crosscheck::no binary at $MINIFY_VPK_BIN"
+          fi
+          if uv run pytest tests/test_vpk_crosscheck.py tests/test_vpk_native.py tests/test_vpk_utils.py -q > crosscheck.log 2>&1; then
+            exit 0
+          fi
+          grep -E "^(E |FAILED|> )|assert" crosscheck.log | head -10 | while IFS= read -r line; do
+            echo "::error title=crosscheck::${line}"
+          done
+          exit 1
+
+  # The linters above run on Linux, which cannot catch Windows-only paths (separators,
+  # `os.startfile`, the Inno Setup scripts). This job is also the only place where the
+  # installer is compiled outside of a release, so a broken .iss fails before shipping.
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        run: uv sync --group dev
+
+      - name: Run Ruff Check
+        run: uv run ruff check Minify tests
+
+      - name: Run Pytest
+        # Same deal as on Linux: the failing summary goes into the annotations.
+        shell: pwsh
+        run: |
+          uv run pytest -q > pytest-report.txt 2>&1
+          if ($LASTEXITCODE -ne 0) {
+            $summary = (Select-String -Path pytest-report.txt -Pattern '^(FAILED|ERROR)|^E  ' |
+              Select-Object -First 40 | ForEach-Object { $_.Line }) -join ' '
+            Write-Output "::error title=pytest::$summary"
+            Get-Content pytest-report.txt -Tail 60
+            exit 1
+          }
+
+      - name: Compile both installers
+        shell: pwsh
+        run: |
+          uv run python scripts/version_util.py
+          # Inno Setup refuses a Source pattern that matches nothing, so the payload is
+          # stubbed out: the point here is to compile the scripts, not to ship them.
+          New-Item -ItemType Directory -Force -Path "scripts/dist/Minify/mods/Random Tweaks" | Out-Null
+          "stub" | Set-Content "scripts/dist/Minify/Minify.exe"
+          "stub" | Set-Content "scripts/dist/Minify/mods/Random Tweaks/styling.css"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          Push-Location scripts
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $iscc portable.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location

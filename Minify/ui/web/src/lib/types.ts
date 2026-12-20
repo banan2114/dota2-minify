@@ -23,6 +23,16 @@ export interface UpdateInfo {
   body: string;
   releaseUrl: string;
   downloadUrl?: string;
+  /** SHA-256 of the asset, as published by the release API (`digest`), without the prefix. */
+  downloadSha256?: string;
   isPrerelease: boolean;
   publishedAt?: string;
+}
+
+export interface PatchStatus {
+  game_found: boolean;
+  patched: boolean;
+  paks: number;
+  game_updated: boolean;
+  enabled_mods: number;
 }

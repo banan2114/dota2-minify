@@ -64,7 +64,7 @@
     justify-content: space-between;
     height: 38px;
     padding: 0 8px;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
     font-size: 13px;
     box-sizing: border-box;
   }
@@ -76,7 +76,7 @@
 
   .toolbar-title h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: bold;
     line-height: 1;
     display: flex;
@@ -103,22 +103,22 @@
     justify-content: center;
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     line-height: 1;
     cursor: pointer;
     box-sizing: border-box;
   }
 
   .toolbar-controls button:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .toolbar-controls button:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .terminal-body {
@@ -126,8 +126,8 @@
     padding: 8px;
     font-family: monospace;
     font-size: 12px;
-    background: var(--terminal-bg, #fff);
-    color: var(--terminal-text, #000);
+    background: var(--terminal-bg);
+    color: var(--terminal-text);
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -141,16 +141,16 @@
     word-break: break-all;
     user-select: text;
     cursor: text;
-    color: var(--terminal-text, #000);
+    color: var(--terminal-text);
   }
 
   .log-row.error {
-    color: var(--log-error, #cc0000);
+    color: var(--log-error);
     font-weight: bold;
   }
 
   .log-row.warning {
-    color: var(--log-warning, #d97706);
+    color: var(--log-warning);
   }
 
   .log-row.success {
@@ -160,7 +160,7 @@
 
   hr {
     border: none;
-    border-top: 1px solid var(--border-color, #000);
+    border-top: 1px solid var(--border-color);
     margin: 4px 0;
   }
 </style>

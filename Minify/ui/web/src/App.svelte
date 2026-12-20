@@ -7,7 +7,7 @@
   import ModGrid from "./lib/components/ModGrid.svelte";
   import Terminal from "./lib/components/Terminal.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import type { DownloadItem, Announcement, UpdateInfo } from "./lib/types";
+  import type { DownloadItem, Announcement, UpdateInfo, PatchStatus } from "./lib/types";
   import DownloadNotification from "./lib/components/DownloadNotification.svelte";
   import UninstallModal from "./lib/components/UninstallModal.svelte";
   import AnnouncementModal from "./lib/components/AnnouncementModal.svelte";
@@ -16,6 +16,7 @@
   import WorkshopDownloadModal from "./lib/components/WorkshopDownloadModal.svelte";
   import LegacyModsModal from "./lib/components/LegacyModsModal.svelte";
   import AboutModal from "./lib/components/AboutModal.svelte";
+  import PatchStatusBanner from "./lib/components/PatchStatusBanner.svelte";
   import { fetchPendingAnnouncements, markAnnouncementSeen } from "./lib/announcements";
   import { checkForUpdates, ignoreUpdate, getAppVersion } from "./lib/updater";
 
@@ -27,6 +28,8 @@
   const dismissedDownloads = new Set<string>();
   let logs: Array<{ text: string; type: string; timestamp?: string }> = [];
   let isPatching = false;
+  let cancelRequested = false;
+  let runningJob = "patch";
   let autoScroll = true;
   let showUninstallModal = false;
   let pendingAnnouncements: Announcement[] = [];
@@ -45,6 +48,7 @@
 
   let initialized = false;
   let isDebugEnv = false;
+  let patchStatus: PatchStatus | null = null;
 
   $: currentLang = $localeStore.lang;
 
@@ -165,10 +169,26 @@
     }
   }
 
+  async function loadPatchStatus(refresh: boolean = false) {
+    const api = window.pywebview?.api;
+    if (!api?.get_patch_status) return;
+    try {
+      patchStatus = await api.get_patch_status(refresh);
+    } catch (err) {
+      console.error("Failed to read the patch status:", err);
+    }
+  }
+
   async function initPyWebView() {
     const run = async () => {
       try {
-        await Promise.all([initTheme(), handleLoadApiData(), checkWorkshopToolsAvailability(), checkLegacyMods()]);
+        await Promise.all([
+          initTheme(),
+          handleLoadApiData(),
+          checkWorkshopToolsAvailability(),
+          checkLegacyMods(),
+          loadPatchStatus(),
+        ]);
       } finally {
         dismissLoader();
         getAppVersion().then(async (appVersion) => {
@@ -291,8 +311,15 @@
       logs = [...logs, logEntry];
     };
 
-    window.onPatchStatusChange = (status: boolean) => {
+    window.onPatchStatusChange = (status: boolean, job?: string) => {
       isPatching = status;
+      runningJob = job || "patch";
+      if (!status) {
+        cancelRequested = false;
+      }
+      if (!status) {
+        loadPatchStatus(true);
+      }
     };
 
     window.onDownloadProgress = (data: DownloadItem) => {
@@ -347,6 +374,20 @@
           timestamp: getCurrentTime(),
         },
       ];
+    }
+  }
+
+  async function cancelPatch() {
+    if (!isPatching || cancelRequested) return;
+    cancelRequested = true;
+    try {
+      const result = await window.pywebview?.api?.cancel_patch();
+      if (result && result.status !== "cancelling") {
+        cancelRequested = false;
+      }
+    } catch (err) {
+      cancelRequested = false;
+      console.error("Error cancelling the patch:", err);
     }
   }
 
@@ -453,6 +494,7 @@
     try {
       await window.pywebview?.api?.set_mods(data);
       broadcastToPlugins({ type: "MODS_UPDATED" });
+      loadPatchStatus();
     } catch (err) {
       console.error("Failed to save mod state:", err);
     }
@@ -568,16 +610,21 @@
   <Header
     {activeTab}
     {isPatching}
+    cancelRequested={isPatching && runningJob === "patch" && cancelRequested}
+    canCancel={runningJob === "patch"}
     {pluginTabs}
     showWorkshopToolsButton={isWorkshopInstalled === false}
     onWorkshopToolsClick={handleWorkshopToolsClick}
     onTabChange={changeTab}
     onPatch={handlePatch}
+    onCancelPatch={cancelPatch}
     onUninstallClick={() => (showUninstallModal = true)}
     onShutdown={shutdownHost}
     onCreateDebugZip={handleCreateDebugZip}
     onOpenAbout={handleOpenAbout}
   />
+
+  <PatchStatusBanner status={patchStatus} {isPatching} onPatch={handlePatch} />
 
   <UninstallModal
     isOpen={showUninstallModal}
@@ -694,8 +741,8 @@
     height: 100%;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     font-size: 13px;
-    color: var(--text-primary, #000);
-    background: var(--bg-primary, #fff);
+    color: var(--text-primary);
+    background: var(--bg-primary);
     overflow: hidden;
   }
 
@@ -704,8 +751,8 @@
     flex-direction: column;
     height: 100vh;
     width: 100vw;
-    background: var(--bg-primary, #fff);
-    color: var(--text-primary, #000);
+    background: var(--bg-primary);
+    color: var(--text-primary);
     position: relative;
   }
 

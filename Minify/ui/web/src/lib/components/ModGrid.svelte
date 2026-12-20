@@ -5,6 +5,7 @@
   import { refreshMods } from "../api";
   import ModCard from "./ModCard.svelte";
   import ModDetailsModal from "./ModDetailsModal.svelte";
+  import { ArrowLeftRight, RotateCw } from "lucide-svelte";
 
   export let onSaveMods: ((data: Record<string, boolean>) => void) | undefined = undefined;
 
@@ -25,6 +26,32 @@
   }
 
   $: mods = $modsStore;
+
+  $: enabledNames = new Set(mods.filter((mod) => mod.enabled || mod.always).map((mod) => mod.name));
+
+  $: displayNames = new Map(mods.map((mod) => [mod.name, mod.display_name || mod.name]));
+
+  $: conflictPairs = (() => {
+    const seen = new Set<string>();
+    const pairs: Array<[string, string]> = [];
+    for (const mod of mods) {
+      if (!enabledNames.has(mod.name)) continue;
+      for (const other of mod.conflicts ?? []) {
+        if (!enabledNames.has(other)) continue;
+        const key = [mod.name, other].sort().join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pairs.push([displayNames.get(mod.name) || mod.name, displayNames.get(other) || other]);
+      }
+    }
+    return pairs;
+  })();
+
+  $: conflictingNames = new Set(
+    mods
+      .filter((mod) => enabledNames.has(mod.name) && (mod.conflicts ?? []).some((other) => enabledNames.has(other)))
+      .map((mod) => mod.name),
+  );
 
   $: filteredMods = mods.filter((mod) => {
     const q = searchQuery.toLowerCase().trim();
@@ -64,7 +91,9 @@
     </div>
     <div class="toolbar-controls">
       <button class="refresh-btn" class:refreshing={isRefreshing} on:click={handleRefresh} title={$t("button_refresh")}>
-        <span class="refresh-icon" class:spin={isRefreshing}>↻</span>
+        <span class="refresh-icon" class:spin={isRefreshing}>
+          <RotateCw size={13} />
+        </span>
         {$t("button_refresh")}
       </button>
       <div class="search-box">
@@ -78,6 +107,20 @@
     </div>
   </div>
 
+  {#if conflictPairs.length > 0}
+    <div class="conflict-banner">
+      <span class="conflict-title">{$t("conflicts_detected")}</span>
+      {#each conflictPairs as pair}
+        <span class="conflict-pair">
+          {pair[0]}
+          <ArrowLeftRight size={11} />
+          {pair[1]}
+        </span>
+      {/each}
+      <span class="conflict-hint">{$t("conflicts_hint")}</span>
+    </div>
+  {/if}
+
   <div class="mod-grid">
     {#each filteredMods as mod (mod.name)}
       <ModCard
@@ -87,6 +130,7 @@
         always={mod.always}
         untickable={mod.untickable}
         preview={mod.preview}
+        conflict={conflictingNames.has(mod.name)}
         ontoggle={(value) => toggleMod(mod.name, value)}
         onDetails={openDetails}
       />
@@ -110,7 +154,7 @@
     justify-content: space-between;
     height: 38px;
     padding: 0 8px;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
     font-size: 13px;
     box-sizing: border-box;
   }
@@ -122,7 +166,7 @@
 
   .toolbar-title h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
     font-weight: bold;
     line-height: 1;
     display: flex;
@@ -142,9 +186,9 @@
     gap: 4px;
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 12px;
     cursor: pointer;
     line-height: 1;
@@ -152,19 +196,18 @@
   }
 
   .refresh-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .refresh-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .refresh-icon {
-    display: inline-block;
-    font-size: 14px;
-    line-height: 1;
+    display: inline-flex;
+    transform-origin: center;
   }
 
   .refresh-icon.spin {
@@ -186,9 +229,9 @@
   .search-box input {
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--input-border, #000);
-    background: var(--input-bg, #fff);
-    color: var(--input-text, #000);
+    border: 1px solid var(--input-border);
+    background: var(--input-bg);
+    color: var(--input-text);
     font-size: 13px;
     box-sizing: border-box;
   }
@@ -199,17 +242,46 @@
     justify-content: center;
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     cursor: pointer;
     line-height: 1;
     box-sizing: border-box;
   }
 
   .search-box button:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
+  }
+
+  .conflict-banner {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-color);
+    border-left: 4px solid var(--log-error);
+    background: var(--bg-secondary);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .conflict-title {
+    font-weight: bold;
+    color: var(--log-error);
+  }
+
+  .conflict-pair {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: bold;
+  }
+
+  .conflict-hint {
+    color: var(--text-secondary);
   }
 
   .mod-grid {
