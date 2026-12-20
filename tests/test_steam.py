@@ -340,3 +340,29 @@ def test_restore_boot_language_no_vcfg(monkeypatch):
 )
 def test_remove_lang_args(input_string, expected):
     assert remove_lang_args(input_string) == expected
+
+
+def test_can_prompt_for_paths_follows_the_environment(monkeypatch):
+    from core import steam
+
+    monkeypatch.delenv("MINIFY_NO_PROMPT", raising=False)
+    assert steam.can_prompt_for_paths() is True
+
+    monkeypatch.setenv("MINIFY_NO_PROMPT", "1")
+    assert steam.can_prompt_for_paths() is False
+
+
+def test_handle_non_default_path_does_not_wait_for_a_dialog(monkeypatch):
+    from core import steam
+
+    # Importing core.steam resolves the Steam paths, so the "where is Steam?" fallback
+    # runs on import. With no Dota 2 install found it would open a dialog and wait for a
+    # click: during the frozen build that click never comes (scripts/Minify.spec sets
+    # MINIFY_NO_PROMPT), and the build hangs instead of finishing.
+    monkeypatch.setenv("MINIFY_NO_PROMPT", "1")
+    monkeypatch.setattr("core.steam.config.get", lambda *args, **kwargs: "")
+    monkeypatch.setattr("core.steam.config.set", lambda *args, **kwargs: None)
+    monkeypatch.setattr("core.steam.find_library_from_vdf", lambda root: None)
+    monkeypatch.setattr("os.path.exists", lambda path: False)
+
+    assert steam.handle_non_default_path("/nowhere") == "/nowhere"

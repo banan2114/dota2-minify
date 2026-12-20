@@ -2,6 +2,7 @@
 """Cross-platform build script for Dota 2 Minify."""
 
 import argparse
+import importlib.util
 import os
 import platform
 import shutil
@@ -211,15 +212,23 @@ def run_npm_build(no_plugins: bool) -> None:
 
 def run_pyinstaller() -> None:
     log("Running PyInstaller...")
-    executable = "uv" if shutil.which("uv") else "pyinstaller"
     dist_path = str(REPO_ROOT / "scripts" / "dist")
     work_path = str(REPO_ROOT / "scripts" / "build")
     spec_path = str(REPO_ROOT / "scripts" / "Minify.spec")
+    args = ["--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
 
-    if executable == "uv":
-        cmd = ["uv", "run", "pyinstaller", "--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
+    # Prefer the interpreter that runs this script: it already is the environment the
+    # build was started from, and going through a second `uv run` re-resolves the
+    # project (and takes the environment lock) for no benefit.
+    if importlib.util.find_spec("PyInstaller") is not None:
+        cmd = [sys.executable, "-m", "PyInstaller", *args]
+    elif shutil.which("uv"):
+        cmd = ["uv", "run", "pyinstaller", *args]
+    elif shutil.which("pyinstaller"):
+        cmd = ["pyinstaller", *args]
     else:
-        cmd = ["pyinstaller", "--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
+        log("Error: PyInstaller is not available. Run this through `uv run python scripts/build.py`.")
+        sys.exit(1)
 
     result = subprocess.run(cmd, cwd=REPO_ROOT / "scripts")
     if result.returncode != 0:
@@ -265,65 +274,9 @@ def run_inno_setup(scripts: tuple[str, ...] = ("installer.iss", "portable.iss"))
     log("Inno Setup packages created successfully.")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Build Dota 2 Minify application distribution package.")
-    parser.add_argument(
-        "--symlink",
-        "-s",
-        action="store_true",
-        help="Create symbolic links instead of copying assets into dist/Minify",
-    )
-    parser.add_argument(
-        "--no-plugins",
-        action="store_true",
-        help="Build application without plugins",
-    )
-    parser.add_argument(
-        "--clean",
-        action="store_true",
-        help="Clean build/ and dist/ directories before building",
-    )
-    parser.add_argument(
-        "--skip-npm",
-        action="store_true",
-        help="Skip npm frontend build step",
-    )
-    parser.add_argument(
-        "--skip-pyinstaller",
-        action="store_true",
-        help="Skip PyInstaller binary compilation step",
-    )
-    parser.add_argument(
-        "--setup",
-        action="store_true",
-        help="Build Inno Setup installer executable after packaging",
-    )
-    parser.add_argument(
-        "--setup-installer",
-        action="store_true",
-        help="Build only the Inno Setup installer executable",
-    )
-    parser.add_argument(
-        "--setup-portable",
-        action="store_true",
-        help="Build only the portable Inno Setup executable",
-    )
-
-    args = parser.parse_args()
-
-    if args.clean:
-        log("Cleaning build and dist directories...")
-        remove_existing(BUILD_DIR)
-        remove_existing(DIST_DIR)
-
-    if not args.skip_npm:
-        run_npm_build(args.no_plugins)
-
-    if not args.skip_pyinstaller:
-        run_pyinstaller()
-
+def copy_assets(use_symlink: bool, no_plugins: bool) -> None:
+    """Copy the runtime assets the frozen executable needs into dist/Minify."""
     DIST_MINIFY_DIR.mkdir(parents=True, exist_ok=True)
-    use_symlink = args.symlink
 
     log("Packaging release assets into dist/Minify...")
 
@@ -333,7 +286,7 @@ def main() -> None:
     copy_mods(MINIFY_DIR / "mods", DIST_MINIFY_DIR / "mods", use_symlink)
 
     if (MINIFY_DIR / "plugins").exists():
-        if args.no_plugins:
+        if no_plugins:
             dst_plugins = DIST_MINIFY_DIR / "plugins"
             dst_plugins.mkdir(parents=True, exist_ok=True)
             for root_file in (MINIFY_DIR / "plugins").glob("__init__.*"):
@@ -378,7 +331,72 @@ def main() -> None:
 
     clean_release_dir(DIST_MINIFY_DIR)
 
-    log("Build process completed successfully.")
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build Dota 2 Minify application distribution package.")
+    parser.add_argument(
+        "--symlink",
+        "-s",
+        action="store_true",
+        help="Create symbolic links instead of copying assets into dist/Minify",
+    )
+    parser.add_argument(
+        "--no-plugins",
+        action="store_true",
+        help="Build application without plugins",
+    )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Clean build/ and dist/ directories before building",
+    )
+    parser.add_argument(
+        "--skip-npm",
+        action="store_true",
+        help="Skip npm frontend build step",
+    )
+    parser.add_argument(
+        "--skip-pyinstaller",
+        action="store_true",
+        help="Skip PyInstaller binary compilation step",
+    )
+    parser.add_argument(
+        "--skip-assets",
+        action="store_true",
+        help="Skip copying assets into dist/Minify",
+    )
+    parser.add_argument(
+        "--setup",
+        action="store_true",
+        help="Build Inno Setup installer executable after packaging",
+    )
+    parser.add_argument(
+        "--setup-installer",
+        action="store_true",
+        help="Build only the Inno Setup installer executable",
+    )
+    parser.add_argument(
+        "--setup-portable",
+        action="store_true",
+        help="Build only the portable Inno Setup executable",
+    )
+
+    args = parser.parse_args()
+
+    if args.clean:
+        log("Cleaning build and dist directories...")
+        remove_existing(BUILD_DIR)
+        remove_existing(DIST_DIR)
+
+    if not args.skip_npm:
+        run_npm_build(args.no_plugins)
+
+    if not args.skip_pyinstaller:
+        run_pyinstaller()
+
+    if not args.skip_assets:
+        copy_assets(use_symlink=args.symlink, no_plugins=args.no_plugins)
+        log("Build process completed successfully.")
 
     if (args.setup or args.setup_installer or args.setup_portable) and platform.system() == "Windows":
         if args.setup_installer and args.setup_portable:

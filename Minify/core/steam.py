@@ -345,6 +345,19 @@ def get_steam_root_path():
     return ""
 
 
+def can_prompt_for_paths() -> bool:
+    """Whether a dialog can actually be answered in the current process.
+
+    Importing this module resolves the Steam paths, and the fallback below asks the user
+    to pick a directory when no Dota 2 install can be found. Nothing answers that dialog
+    when the import is not the application itself: the frozen build imports every
+    collected package in a helper process (see `scripts/Minify.spec`, which sets
+    MINIFY_NO_PROMPT) and scripts import the core modules headlessly as well. Prompting
+    there blocks the import forever, so it is only done when it can be answered.
+    """
+    return not os.environ.get("MINIFY_NO_PROMPT")
+
+
 def handle_non_default_path(steam_root):
     """
     Handles Dota2 finding
@@ -358,6 +371,9 @@ def handle_non_default_path(steam_root):
         steam_library = config.get("steam_library", "")
 
     # last line of defense
+    if not can_prompt_for_paths():
+        return steam_root
+
     while not steam_library or (
         not os.path.exists(os.path.join(steam_library, base.DOTA_EXECUTABLE_PATH))
         and not os.path.exists(os.path.join(steam_library, base.DOTA_EXECUTABLE_PATH_FALLBACK))
