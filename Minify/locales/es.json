@@ -141,5 +141,6 @@
   "pak_verify_wrong_size": "Tamaño incorrecto en el paquete generado: {0}",
   "pak_verify_leftovers": "Quedaron archivos temporales en el paquete generado: {0}",
   "pak_verify_unmarked": "El paquete generado no está marcado como paquete de Minify, faltan sus metadatos",
-  "pak_verify_broken": "El paquete generado no pasó la autocomprobación y se eliminó, no se instaló nada: {0}"
+  "pak_verify_broken": "El paquete generado no pasó la autocomprobación y se eliminó, no se instaló nada: {0}",
+  "pak_verify_skipped": "No se pudo comprobar el paquete generado y se dejó tal cual: {0}"
 }

@@ -141,5 +141,6 @@
   "pak_verify_wrong_size": "Oluşturulan pakette yanlış dosya boyutu: {0}",
   "pak_verify_leftovers": "Oluşturulan pakette geçici dosyalar kaldı: {0}",
   "pak_verify_unmarked": "Oluşturulan paket Minify paketi olarak işaretli değil, meta verileri eksik",
-  "pak_verify_broken": "Oluşturulan paket öz denetimi geçemedi ve silindi, hiçbir şey yüklenmedi: {0}"
+  "pak_verify_broken": "Oluşturulan paket öz denetimi geçemedi ve silindi, hiçbir şey yüklenmedi: {0}",
+  "pak_verify_skipped": "Oluşturulan paket denetlenemedi, olduğu gibi bırakıldı: {0}"
 }
