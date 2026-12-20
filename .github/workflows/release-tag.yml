@@ -1,9 +1,9 @@
 name: Release on tag
 
-# Pushing a tag is enough to publish a build: v2.0.2-patched.4 builds a fork
-# prerelease from that commit, v2.1.0 builds a full release. The flags that the
-# manual workflow asks for are fixed here, so a release cannot be started with a
-# half-filled set of inputs.
+# Pushing a tag is enough to publish a build: v3.0.0 builds a full release from
+# that commit, v3.1.0-rc.1 builds a candidate. The flags that the manual workflow
+# asks for are fixed here, so a release cannot be started with a half-filled set
+# of inputs.
 
 on:
   push:
@@ -41,7 +41,8 @@ jobs:
     uses: ./.github/workflows/release.yml
     with:
       release_name: ${{ github.ref_name }}
-      # Fork builds carry a suffix (`-patched.N`), so `-` in the tag means prerelease.
+      # Only candidates carry a suffix (`-rc.1`, `-beta.2`), so `-` in the tag
+      # means prerelease and `releases/latest` keeps pointing at stable builds.
       prerelease: ${{ contains(github.ref_name, '-') && 'true' || 'false' }}
       signing_policy: test-signing
       upload_artifacts: false
@@ -50,3 +51,37 @@ jobs:
       build_linux: false
       skip_signpath: true
     secrets: inherit
+
+  # The build publishes an empty release body, which on its own says nothing about
+  # what changed. The changelog already knows, so the section for this version
+  # becomes the notes. A missing section is not an error: the release stays as built.
+  release-notes:
+    needs: release
+    if: ${{ always() && needs.release.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the changelog section as release notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          version="${version%%-*}"
+          awk -v v="$version" '
+            $0 ~ "^## \\[" v "\\]" { inside = 1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' CHANGELOG.md > notes.md
+          sed -i '/./,$!d' notes.md
+          if [ ! -s notes.md ]; then
+            echo "No CHANGELOG section for $version; leaving the release notes alone."
+            exit 0
+          fi
+          {
+            echo "Downloads install over an existing build and keep \`mods/\`, \`config/\` and downloaded tools."
+            echo
+            echo "Full changelog: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md"
+            echo
+            cat notes.md
+          } > body.md
+          gh release edit "$GITHUB_REF_NAME" --notes-file body.md
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
