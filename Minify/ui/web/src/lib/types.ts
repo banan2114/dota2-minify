@@ -28,3 +28,11 @@ export interface UpdateInfo {
   isPrerelease: boolean;
   publishedAt?: string;
 }
+
+export interface PatchStatus {
+  game_found: boolean;
+  patched: boolean;
+  paks: number;
+  game_updated: boolean;
+  enabled_mods: number;
+}

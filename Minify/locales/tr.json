@@ -110,5 +110,11 @@
   "title_terminal": "Uçbirim",
   "title_uninstall_mods": "Modları Kaldır",
   "title_update_available": "Güncelleme Mevcut",
-  "waiting_steam_to_close": "Steam'in kapanması bekleniyor..."
+  "waiting_steam_to_close": "Steam'in kapanması bekleniyor...",
+  "banner_patch_missing_title": "Modlar uygulanmadı",
+  "banner_patch_missing_text": "{0} mod etkin, ancak oyun dosyaları henüz yamalanmadı",
+  "banner_patch_outdated_title": "Dota 2 güncellendi",
+  "banner_patch_outdated_text": "Güncelleme yamalı dosyaları değiştirdiği için modlar oyunda yok",
+  "conflicts_badge_hint": "Bu mod etkin başka bir modla çakışıyor",
+  "conflicts_hint": "birini kapat - ikisi açıkken yamalama başlamaz."
 }

@@ -26,6 +26,32 @@
 
   $: mods = $modsStore;
 
+  $: enabledNames = new Set(mods.filter((mod) => mod.enabled || mod.always).map((mod) => mod.name));
+
+  $: displayNames = new Map(mods.map((mod) => [mod.name, mod.display_name || mod.name]));
+
+  $: conflictPairs = (() => {
+    const seen = new Set<string>();
+    const pairs: Array<[string, string]> = [];
+    for (const mod of mods) {
+      if (!enabledNames.has(mod.name)) continue;
+      for (const other of mod.conflicts ?? []) {
+        if (!enabledNames.has(other)) continue;
+        const key = [mod.name, other].sort().join("|");
+        if (seen.has(key)) continue;
+        seen.add(key);
+        pairs.push([displayNames.get(mod.name) || mod.name, displayNames.get(other) || other]);
+      }
+    }
+    return pairs;
+  })();
+
+  $: conflictingNames = new Set(
+    mods
+      .filter((mod) => enabledNames.has(mod.name) && (mod.conflicts ?? []).some((other) => enabledNames.has(other)))
+      .map((mod) => mod.name),
+  );
+
   $: filteredMods = mods.filter((mod) => {
     const q = searchQuery.toLowerCase().trim();
     return (mod.display_name && mod.display_name.toLowerCase().includes(q)) || mod.name.toLowerCase().includes(q);
@@ -78,6 +104,16 @@
     </div>
   </div>
 
+  {#if conflictPairs.length > 0}
+    <div class="conflict-banner">
+      <span class="conflict-title">{$t("conflicts_detected")}</span>
+      {#each conflictPairs as pair}
+        <span class="conflict-pair">{pair[0]} ↔ {pair[1]}</span>
+      {/each}
+      <span class="conflict-hint">{$t("conflicts_hint")}</span>
+    </div>
+  {/if}
+
   <div class="mod-grid">
     {#each filteredMods as mod (mod.name)}
       <ModCard
@@ -87,6 +123,7 @@
         always={mod.always}
         untickable={mod.untickable}
         preview={mod.preview}
+        conflict={conflictingNames.has(mod.name)}
         ontoggle={(value) => toggleMod(mod.name, value)}
         onDetails={openDetails}
       />
@@ -210,6 +247,32 @@
   .search-box button:active {
     background: var(--btn-active-bg, #000);
     color: var(--btn-active-text, #fff);
+  }
+
+  .conflict-banner {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--border-color, #000);
+    border-left: 4px solid var(--log-error, #cc0000);
+    background: var(--bg-secondary, #f4f4f4);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+
+  .conflict-title {
+    font-weight: bold;
+    color: var(--log-error, #cc0000);
+  }
+
+  .conflict-pair {
+    font-weight: bold;
+  }
+
+  .conflict-hint {
+    color: var(--text-secondary, #555);
   }
 
   .mod-grid {

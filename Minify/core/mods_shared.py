@@ -64,6 +64,44 @@ def enforce_locale_mod_states():
         set_state(mod, mod in required_for_current)
 
 
+def get_conflicts_map() -> dict:
+    """Flattens the scanned conflict declarations into a mod -> conflicting mods map."""
+    result: dict = {}
+    for entry in mod_conflicts_list:
+        for mod, others in entry.items():
+            bucket = result.setdefault(mod, [])
+            for other in others:
+                if other not in bucket:
+                    bucket.append(other)
+    return result
+
+
+def find_conflicts(is_active, mod_list=None) -> dict:
+    """Returns {mod: [conflicting mods]} for every conflict that is active right now."""
+    scope = list(mods_with_order if mod_list is None else mod_list)
+    in_scope = set(scope)
+    found: dict = {}
+    for mod, others in get_conflicts_map().items():
+        if mod not in in_scope or not is_active(mod):
+            continue
+        active = [other for other in others if other in in_scope and is_active(other)]
+        if active:
+            found[mod] = active
+    return found
+
+
+def is_mod_enabled(mod) -> bool:
+    """True when a mod is active: always-on mods count even without a saved state."""
+    from patch import manifest_utils
+
+    mod_path = os.path.join(base.mods_dir, mod)
+    if os.path.isdir(mod_path):
+        cfg = manifest_utils.get_mod(mod_path)
+        if isinstance(cfg, dict) and cfg.get("always", False):
+            return True
+    return get_state(mod)
+
+
 def get_conflicting_categories() -> set:
     categories = set(CATEGORY_CONFLICTS)
 

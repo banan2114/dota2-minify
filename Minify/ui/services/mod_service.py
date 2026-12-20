@@ -38,6 +38,8 @@ class ModService:
 
         mod_list = mods_shared.visually_available_mods
         mods_data = []
+        conflict_map = mods_shared.get_conflicts_map()
+        available = set(mod_list)
         for mod in mod_list:
             mod_path = os.path.join(base.mods_dir, mod)
             always = False
@@ -59,6 +61,7 @@ class ModService:
                     "always": always,
                     "untickable": untickable,
                     "preview": preview,
+                    "conflicts": [other for other in conflict_map.get(mod, []) if other in available],
                 }
             )
         return mods_data

@@ -147,16 +147,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 return mod_name in explicit_mods_set
             return always or mods_shared.get_state(mod_name)
 
-        conflicts_found = {}
-        for conflict_dict in constants.mod_conflicts_list:
-            for conflict_mod, conflicts in conflict_dict.items():
-                if conflict_mod in mod_list and is_mod_active(conflict_mod):
-                    active_conflicts = []
-                    for conflicting_mod in conflicts:
-                        if conflicting_mod in mod_list and is_mod_active(conflicting_mod):
-                            active_conflicts.append(conflicting_mod)
-                    if active_conflicts:
-                        conflicts_found[conflict_mod] = active_conflicts
+        conflicts_found = mods_shared.find_conflicts(is_mod_active, mod_list)
 
         if conflicts_found:
             output.add_text("&conflicts_detected", msg_type="error")

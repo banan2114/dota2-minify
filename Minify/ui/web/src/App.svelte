@@ -7,7 +7,7 @@
   import ModGrid from "./lib/components/ModGrid.svelte";
   import Terminal from "./lib/components/Terminal.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import type { DownloadItem, Announcement, UpdateInfo } from "./lib/types";
+  import type { DownloadItem, Announcement, UpdateInfo, PatchStatus } from "./lib/types";
   import DownloadNotification from "./lib/components/DownloadNotification.svelte";
   import UninstallModal from "./lib/components/UninstallModal.svelte";
   import AnnouncementModal from "./lib/components/AnnouncementModal.svelte";
@@ -16,6 +16,7 @@
   import WorkshopDownloadModal from "./lib/components/WorkshopDownloadModal.svelte";
   import LegacyModsModal from "./lib/components/LegacyModsModal.svelte";
   import AboutModal from "./lib/components/AboutModal.svelte";
+  import PatchStatusBanner from "./lib/components/PatchStatusBanner.svelte";
   import { fetchPendingAnnouncements, markAnnouncementSeen } from "./lib/announcements";
   import { checkForUpdates, ignoreUpdate, getAppVersion } from "./lib/updater";
 
@@ -45,6 +46,7 @@
 
   let initialized = false;
   let isDebugEnv = false;
+  let patchStatus: PatchStatus | null = null;
 
   $: currentLang = $localeStore.lang;
 
@@ -165,10 +167,26 @@
     }
   }
 
+  async function loadPatchStatus(refresh: boolean = false) {
+    const api = window.pywebview?.api;
+    if (!api?.get_patch_status) return;
+    try {
+      patchStatus = await api.get_patch_status(refresh);
+    } catch (err) {
+      console.error("Failed to read the patch status:", err);
+    }
+  }
+
   async function initPyWebView() {
     const run = async () => {
       try {
-        await Promise.all([initTheme(), handleLoadApiData(), checkWorkshopToolsAvailability(), checkLegacyMods()]);
+        await Promise.all([
+          initTheme(),
+          handleLoadApiData(),
+          checkWorkshopToolsAvailability(),
+          checkLegacyMods(),
+          loadPatchStatus(),
+        ]);
       } finally {
         dismissLoader();
         getAppVersion().then(async (appVersion) => {
@@ -293,6 +311,9 @@
 
     window.onPatchStatusChange = (status: boolean) => {
       isPatching = status;
+      if (!status) {
+        loadPatchStatus(true);
+      }
     };
 
     window.onDownloadProgress = (data: DownloadItem) => {
@@ -453,6 +474,7 @@
     try {
       await window.pywebview?.api?.set_mods(data);
       broadcastToPlugins({ type: "MODS_UPDATED" });
+      loadPatchStatus();
     } catch (err) {
       console.error("Failed to save mod state:", err);
     }
@@ -578,6 +600,8 @@
     onCreateDebugZip={handleCreateDebugZip}
     onOpenAbout={handleOpenAbout}
   />
+
+  <PatchStatusBanner status={patchStatus} {isPatching} onPatch={handlePatch} />
 
   <UninstallModal
     isOpen={showUninstallModal}

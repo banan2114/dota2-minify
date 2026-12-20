@@ -85,6 +85,9 @@ class Api:
     def is_patching(self) -> bool:
         return self.patch_service.is_patching()
 
+    def get_patch_status(self, refresh: bool = False) -> Dict[str, Any]:
+        return self.patch_service.get_status(refresh)
+
     def get_logs(self) -> List[Dict[str, Any]]:
         return self.patch_service.get_logs()
 

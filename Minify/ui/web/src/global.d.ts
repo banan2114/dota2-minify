@@ -22,6 +22,13 @@ declare global {
           }>
         >;
         is_patching: () => Promise<boolean>;
+        get_patch_status: (refresh?: boolean) => Promise<{
+          game_found: boolean;
+          patched: boolean;
+          paks: number;
+          game_updated: boolean;
+          enabled_mods: number;
+        }>;
         is_debug_env: () => Promise<boolean>;
         is_frozen: () => Promise<boolean>;
         get_version: () => Promise<string>;
@@ -34,6 +41,7 @@ declare global {
             always?: boolean;
             untickable?: boolean;
             preview?: string | null;
+            conflicts?: string[];
           }>
         >;
         get_mod_details: (

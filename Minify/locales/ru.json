@@ -115,5 +115,11 @@
   "title_terminal": "Терминал",
   "title_uninstall_mods": "Удалить моды",
   "title_update_available": "Доступно обновление",
-  "waiting_steam_to_close": "Ожидание закрытия Steam..."
+  "waiting_steam_to_close": "Ожидание закрытия Steam...",
+  "banner_patch_missing_title": "Моды не применены",
+  "banner_patch_missing_text": "Включено модов: {0}, но файлы игры не пропатчены",
+  "banner_patch_outdated_title": "Dota 2 обновилась",
+  "banner_patch_outdated_text": "Обновление заменило пропатченные файлы, поэтому модов в игре нет",
+  "conflicts_badge_hint": "Этот мод конфликтует с другим включённым модом",
+  "conflicts_hint": "отключи один из них — с двумя включёнными патч не запустится."
 }

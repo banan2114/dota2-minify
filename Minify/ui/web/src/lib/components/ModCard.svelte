@@ -6,6 +6,7 @@
   export let always: boolean = false;
   export let untickable: boolean = false;
   export let preview: string | null | undefined = undefined;
+  export let conflict: boolean = false;
   export let ontoggle: (value: boolean) => void;
   export let onDetails: ((name: string) => void) | undefined = undefined;
 
@@ -38,6 +39,7 @@
 <div
   class="mod-card {always ? 'always-mod' : ''} {untickable ? 'untickable-mod' : ''}"
   class:active={!untickable && (enabled || always)}
+  class:conflict
   on:click={handleCardClick}
   role="button"
   tabindex="0"
@@ -54,7 +56,12 @@
   </div>
 
   <div class="card-footer">
-    <span class="mod-name" title={effectiveName}>{effectiveName}</span>
+    <span class="mod-name" title={effectiveName}>
+      {#if conflict}
+        <span class="conflict-badge" title={$t("conflicts_badge_hint")}>!</span>
+      {/if}
+      {effectiveName}
+    </span>
 
     <div class="mod-actions">
       {#if onDetails}
@@ -89,6 +96,25 @@
 
   .mod-card.active {
     border-color: var(--accent, #ffd55e);
+  }
+
+  .mod-card.conflict {
+    border-color: var(--log-error, #cc0000);
+  }
+
+  .conflict-badge {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    margin-right: 4px;
+    border: 1px solid var(--log-error, #cc0000);
+    background: var(--log-error, #cc0000);
+    color: #fff;
+    font-size: 10px;
+    font-weight: bold;
+    line-height: 11px;
+    text-align: center;
+    vertical-align: middle;
   }
 
   .mod-card.active .preview-container {

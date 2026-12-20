@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 
 import patch
 from core import output
+from patch import status as patch_status
 
 
 class PatchService:
@@ -81,6 +82,7 @@ class PatchService:
             try:
                 patch.patcher()
             finally:
+                patch_status.invalidate()
                 self._is_patching = False
                 if self._window:
                     try:
@@ -109,6 +111,7 @@ class PatchService:
                 else:
                     patch.unins.uninstall()
             finally:
+                patch_status.invalidate()
                 self._is_patching = False
                 if self._window:
                     try:
@@ -121,6 +124,9 @@ class PatchService:
 
     def is_patching(self) -> bool:
         return self._is_patching
+
+    def get_status(self, refresh: bool = False) -> Dict[str, Any]:
+        return patch_status.get_status(refresh)
 
     def get_logs(self) -> List[Dict[str, Any]]:
         with self._lock:
