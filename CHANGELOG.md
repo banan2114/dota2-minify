@@ -9,33 +9,40 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ### Fixed
 
-- The update installs. It never did: the app started the setup with `/VERYSILENT`, which
-  means the setup cannot ask anything, and a setup that meets a file it cannot replace in
-  that mode does not retry either - it stops, silently, and the window came back on the old
-  version with nothing said. Three things were missing from that handover, and all three
-  are the difference between asking and not asking: `/FORCECLOSEAPPLICATIONS` (the files it
-  trips over are ours - a second copy of the app, a Source2Viewer a patch left behind),
-  `/DIR` (install over the copy that is running, not over whatever the registry remembers),
-  and a pause after `Minify.exe` disappears, because a process that has exited has not
-  released its files yet when the setup looks at them.
-- The exit code the setup recorded next to its log was written and then never read. If the
-  update did not take, the window now says so: what the setup returned, the end of the
-  setup's own log - which names the actual reason, "Unable to close applications", "Access
-  is denied" - and a button that runs the same setup again with a window, `/SILENT` instead
+- The update installs. It never did, and two separate things were wrong. The app started
+  the setup with `/VERYSILENT`, which means the setup cannot ask anything, and a setup that
+  meets a file it cannot replace in that mode does not retry either - it stops, silently,
+  and the window came back on the old version with nothing said. The handover now passes
+  `/FORCECLOSEAPPLICATIONS` (the files it trips over are ours: a second copy of the app, a
+  Source2Viewer a patch left behind) and `/DIR`, so it installs over the copy that is
+  running rather than over whatever the registry remembers, and it pauses after
+  `Minify.exe` disappears, because a process that has exited has not released its files at
+  the instant the setup looks at them.
+- The exit code the setup returned was never written down. The line was
+  `echo exit=%result%>"...result"`, and a digit right before `>` is not text to `cmd`: it
+  is a redirect of handle 0, 1, 2 - here handle 0 or 5. The file was created empty, every
+  time, and the exit code went to a console that no longer existed. That is why an update
+  that failed and an update that never ran were indistinguishable.
+- The setup is started with `call`, so a setup that is not an executable - a wrapper, or
+  the batch file the tests use in its place - returns here instead of taking the rest of
+  the script with it.
+
+### Added
+
+- When the update does not take, the window says so: what the setup returned, the end of
+  the setup's own log, which names the actual reason ("Unable to close applications",
+  "Access is denied"), and a button that runs the same setup again with `/SILENT` instead
   of `/VERYSILENT`, where the dialog the setup wants to show can be shown. The download is
-  kept for that retry instead of being cleaned up.
-- A download that a temp cleaner removed between the two, and a setup that never ran at
-  all, are now told apart from a setup that failed: both are recorded and both come back as
-  something a person can act on, instead of a window that quietly reappears on the old
-  version.
+  kept for that retry. A setup that never ran and a download a temp cleaner removed are
+  told apart from a setup that failed.
 
 ### Tests
 
-- The handover runs for real in CI now, on Windows: a batch file waiting for a process
-  named `Minify.exe`, a stand-in installer that records that it ran, a failing installer
-  whose exit code has to survive, a missing one, and the window coming back in every case.
-  Compiling the setup and testing the strings it is built from is what passed while the
-  update did nothing.
+- The handover runs for real, on Windows in CI: a batch file waiting for a real process
+  named `Minify.exe`, a stand-in installer that records that it ran, a failing one whose
+  exit code has to survive the trip into the result file, a missing one, the visible retry,
+  and the window coming back in every case. Compiling the setup and testing the strings it
+  is built from is what passed while the update did nothing.
 
 ## [3.3.0] - 2026-12-20
 

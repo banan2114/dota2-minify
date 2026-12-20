@@ -90,18 +90,21 @@ def restart_script(
         f"ping -n {max(1, settle_seconds) + 1} 127.0.0.1 >nul",
         ":install",
         f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
-        f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
         # `call`, so that a setup that is not an executable - a wrapper a packager made,
         # or the batch file the tests use in its place - comes back here instead of
         # taking the rest of this script with it when it ends.
         f'call "%{_ENV_INSTALLER}%" ' + " ".join(_switches(visible)) + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
         "set result=%ERRORLEVEL%",
-        f'echo exit=%result%>"%{_ENV_RESULT}%"',
+        # The redirect comes first, and this is not a style choice: `echo exit=%result%>file`
+        # ends the text with a digit, cmd reads `0>`/`5>` as a redirect of *handle* 0 or 5,
+        # and the file is created empty while the exit code goes to a console nobody sees.
+        # That is why the recorded code was never there to read.
+        f'>"%{_ENV_RESULT}%" echo exit=%result%',
         "goto relaunch",
         ":noinstaller",
         # Deleting the download between the two is what a temp cleaner does, and then
         # there is nothing to install - a fact worth recording rather than a silent exit.
-        f'echo exit=missing>"%{_ENV_RESULT}%"',
+        f'>"%{_ENV_RESULT}%" echo exit=missing',
         "set result=1",
         ":relaunch",
         # The setup is told not to start the app in silent mode, so this is the only

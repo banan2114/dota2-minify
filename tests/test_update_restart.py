@@ -8,6 +8,7 @@ that it did not happen.
 """
 
 import os
+import re
 import subprocess
 
 import pytest
@@ -82,7 +83,20 @@ def test_the_setup_is_called_so_the_script_gets_control_back():
 def test_the_setup_exit_code_is_recorded():
     script = update.restart_script()
 
-    assert 'echo exit=%result%>"%MINIFY_UPDATE_RESULT%"' in script
+    assert "MINIFY_UPDATE_RESULT" in script
+
+
+def test_the_exit_code_is_not_redirected_into_a_handle():
+    """`echo exit=%result%>file` puts a digit right before `>`: cmd reads `0>` or `5>` as a
+    redirect of handle 0 or 5, creates the file empty, and sends the text to the console.
+    The recorded exit code was never written - which is why every failure looked like a
+    setup that never ran."""
+
+    script = update.restart_script()
+
+    assert '>"%MINIFY_UPDATE_RESULT%" echo exit=%result%' in script
+    assert not re.search(r"%result%>", script)
+    assert not re.search(r"exit=[^\s]*>", script)
 
 
 def test_the_script_uses_crlf():
