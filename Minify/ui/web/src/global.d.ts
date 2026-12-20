@@ -42,6 +42,17 @@ declare global {
         is_frozen: () => Promise<boolean>;
         get_version: () => Promise<string>;
         perform_update: (url: string, sha256?: string) => Promise<boolean>;
+        get_update_failure: () => Promise<{
+          version: string;
+          current: string;
+          summary: string;
+          exit_code: number | "missing" | null;
+          log: string;
+          tail: string[];
+          can_retry: boolean;
+        } | null>;
+        dismiss_update_failure: () => Promise<boolean>;
+        retry_update: () => Promise<{ success: boolean; error?: string }>;
         get_mods: () => Promise<
           Array<{
             name: string;

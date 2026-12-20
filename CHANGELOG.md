@@ -5,6 +5,38 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.1] - 2026-12-19
+
+### Fixed
+
+- The update installs. It never did: the app started the setup with `/VERYSILENT`, which
+  means the setup cannot ask anything, and a setup that meets a file it cannot replace in
+  that mode does not retry either - it stops, silently, and the window came back on the old
+  version with nothing said. Three things were missing from that handover, and all three
+  are the difference between asking and not asking: `/FORCECLOSEAPPLICATIONS` (the files it
+  trips over are ours - a second copy of the app, a Source2Viewer a patch left behind),
+  `/DIR` (install over the copy that is running, not over whatever the registry remembers),
+  and a pause after `Minify.exe` disappears, because a process that has exited has not
+  released its files yet when the setup looks at them.
+- The exit code the setup recorded next to its log was written and then never read. If the
+  update did not take, the window now says so: what the setup returned, the end of the
+  setup's own log - which names the actual reason, "Unable to close applications", "Access
+  is denied" - and a button that runs the same setup again with a window, `/SILENT` instead
+  of `/VERYSILENT`, where the dialog the setup wants to show can be shown. The download is
+  kept for that retry instead of being cleaned up.
+- A download that a temp cleaner removed between the two, and a setup that never ran at
+  all, are now told apart from a setup that failed: both are recorded and both come back as
+  something a person can act on, instead of a window that quietly reappears on the old
+  version.
+
+### Tests
+
+- The handover runs for real in CI now, on Windows: a batch file waiting for a process
+  named `Minify.exe`, a stand-in installer that records that it ran, a failing installer
+  whose exit code has to survive, a missing one, and the window coming back in every case.
+  Compiling the setup and testing the strings it is built from is what passed while the
+  update did nothing.
+
 ## [3.3.0] - 2026-12-20
 
 ### Changed

@@ -26,20 +26,45 @@ import subprocess
 import sys
 import time
 
-# `/CLOSEAPPLICATIONS` stays: on a machine where a second copy is still open, the setup
-# can shut it down instead of failing on a locked file.
-INSTALLER_SWITCHES = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS")
+# `/FORCECLOSEAPPLICATIONS` is the one that matters. A silent setup that meets a file it
+# cannot replace does not ask, and does not retry: it gives up, without a window, and the
+# update is over before it started. The files it cannot replace here are ours - a second
+# copy of the app, or a Source2Viewer left behind by a patch - so the setup is told to
+# close them itself. `/DIR` points the install at the copy that is running, instead of at
+# whatever the registry happens to remember.
+INSTALLER_SWITCHES = (
+    "/VERYSILENT",
+    "/SUPPRESSMSGBOXES",
+    "/NORESTART",
+    "/CLOSEAPPLICATIONS",
+    "/FORCECLOSEAPPLICATIONS",
+)
+
+def _switches(visible: bool) -> tuple[str, ...]:
+    """`/SILENT` keeps the progress window and lets errors show: that is the retry, where
+    the dialog the user needs is precisely the one the setup shows when it gives up."""
+    if visible:
+        return ("/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS")
+    return INSTALLER_SWITCHES
+
 
 # How long the setup is held back while the app closes. Two seconds per try.
 WAIT_SECONDS = 30
+# How long it waits after the last `Minify.exe` is gone, for the files to be released.
+SETTLE_SECONDS = 3
 
 _ENV_INSTALLER = "MINIFY_UPDATE_INSTALLER"
+_ENV_DIR = "MINIFY_UPDATE_DIR"
 _ENV_APP = "MINIFY_UPDATE_APP"
 _ENV_LOG = "MINIFY_UPDATE_LOG"
 _ENV_RESULT = "MINIFY_UPDATE_RESULT"
 
 
-def restart_script(wait_seconds: int = WAIT_SECONDS) -> str:
+def restart_script(
+    wait_seconds: int = WAIT_SECONDS,
+    settle_seconds: int = SETTLE_SECONDS,
+    visible: bool = False,
+) -> str:
     """The batch file that waits, installs and relaunches.
 
     Kept apart from writing it so a test can read the thing that will actually run: this
@@ -53,15 +78,29 @@ def restart_script(wait_seconds: int = WAIT_SECONDS) -> str:
         ":wait",
         "set /a tries=tries+1",
         'tasklist /FI "IMAGENAME eq Minify.exe" 2>nul | find /I "Minify.exe" >nul',
-        "if errorlevel 1 goto install",
-        f"if %tries% GEQ {tries} goto install",
+        "if errorlevel 1 goto settle",
+        f"if %tries% GEQ {tries} goto settle",
         # `timeout` refuses to run when stdin is redirected, which it is here.
         "ping -n 2 127.0.0.1 >nul",
         "goto wait",
+        # The process is gone, but the files it had open are not released at the same
+        # instant, and the setup has to be able to replace them the moment it looks.
+        ":settle",
+        f"ping -n {max(1, settle_seconds) + 1} 127.0.0.1 >nul",
         ":install",
-        f'"%{_ENV_INSTALLER}%" ' + " ".join(INSTALLER_SWITCHES) + f' /LOG="%{_ENV_LOG}%"',
+        f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
+        f'"%{_ENV_INSTALLER}%" '
+        + " ".join(_switches(visible))
+        + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
         "set result=%ERRORLEVEL%",
         f'echo exit=%result%>"%{_ENV_RESULT}%"',
+        "goto relaunch",
+        ":noinstaller",
+        # Deleting the download between the two is what a temp cleaner does, and then
+        # there is nothing to install - a fact worth recording rather than a silent exit.
+        f'echo exit=missing>"%{_ENV_RESULT}%"',
+        "set result=1",
+        ":relaunch",
         # The setup is told not to start the app in silent mode, so this is the only
         # place the window comes back - whether the install worked or not.
         f'if exist "%{_ENV_APP}%" start "" "%{_ENV_APP}%"',
@@ -70,7 +109,14 @@ def restart_script(wait_seconds: int = WAIT_SECONDS) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
-def launch_restart(installer: str, app_exe: str, logs_dir: str, temp_dir: str | None = None) -> str:
+def launch_restart(
+    installer: str,
+    app_exe: str,
+    logs_dir: str,
+    temp_dir: str | None = None,
+    install_dir: str | None = None,
+    visible: bool = False,
+) -> str:
     """Writes the script and starts it detached. Returns the log the setup will write."""
     stamp = time.strftime("%Y%m%d_%H%M%S")
     log_file = os.path.join(logs_dir, f"update_{stamp}.log")
@@ -79,13 +125,14 @@ def launch_restart(installer: str, app_exe: str, logs_dir: str, temp_dir: str | 
 
     script_path = os.path.join(temp_dir or os.path.dirname(installer), "minify-update.cmd")
     with open(script_path, "w", encoding="ascii", newline="") as handle:
-        handle.write(restart_script())
+        handle.write(restart_script(visible=visible))
 
     environment = dict(os.environ)
     environment[_ENV_INSTALLER] = installer
     environment[_ENV_APP] = app_exe
     environment[_ENV_LOG] = log_file
     environment[_ENV_RESULT] = result_file
+    environment[_ENV_DIR] = install_dir or os.path.dirname(app_exe)
 
     command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", script_path]
     subprocess.Popen(
@@ -97,17 +144,22 @@ def launch_restart(installer: str, app_exe: str, logs_dir: str, temp_dir: str | 
     return log_file
 
 
-def update_marker(url: str, log_file: str) -> dict | None:
+def update_marker(url: str, log_file: str, installer: str = "") -> dict | None:
     """What the next start needs to tell whether this attempt worked.
 
     The version comes from the asset name, which is the only place the updater knows it;
-    a URL it cannot read simply leaves no marker rather than a wrong one.
+    a URL it cannot read simply leaves no marker rather than a wrong one. The installer is
+    kept too: when the silent attempt fails, that file is the one thing that can still do
+    the job, with a window this time.
     """
     name = url.split("?")[0].rstrip("/").split("/")[-1]
     match = re.search(r"[vV]?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\.exe$", name)
     if not match:
         return None
-    return {"version": match.group(1), "log": log_file}
+    marker = {"version": match.group(1), "log": log_file}
+    if installer:
+        marker["installer"] = installer
+    return marker
 
 
 def version_tuple(version: str) -> tuple:
@@ -127,8 +179,8 @@ def update_arrived(marker: dict, current: str) -> bool:
     return version_tuple(current)[0] >= version_tuple(target)[0]
 
 
-def setup_exit_code(log_file: str) -> int | None:
-    """The exit code the batch file recorded for the setup, if it got that far."""
+def setup_exit_code(log_file: str) -> int | str | None:
+    """What the batch file recorded for the setup: an exit code, "missing", or nothing."""
     if not log_file.lower().endswith(".log"):
         return None
     result_file = log_file[: -len(".log")] + ".result"
@@ -137,15 +189,32 @@ def setup_exit_code(log_file: str) -> int | None:
             text = handle.read()
     except OSError:
         return None
+    if "exit=missing" in text:
+        return "missing"
     match = re.search(r"exit=(-?\d+)", text)
     return int(match.group(1)) if match else None
 
 
-def pending_update_failure(states: dict, current: str, logs_dir: str) -> str | None:
-    """A line for the start that follows an update which did not take place.
+def log_tail(log_file: str, lines: int = 12) -> list[str]:
+    """The end of the setup's own log, which is where it says what went wrong.
 
-    The marker is written before the app closes and cleared by the caller once the new
-    version runs, so seeing it here means the setup did not get there.
+    Inno writes the reason right before it stops - "Unable to close applications",
+    "Cannot create the file", "Access is denied" - and it is the only place that knows.
+    """
+    try:
+        with open(log_file, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return []
+    tail = [line.rstrip() for line in text.splitlines() if line.strip()]
+    return tail[-lines:]
+
+
+def update_failure(states: dict, current: str, logs_dir: str) -> dict | None:
+    """Everything the window needs to say about an update that did not take.
+
+    The marker is written before the app closes and cleared once the new version runs, so
+    finding it here means the setup did not get there - and the log next to it says why.
     """
     marker = states.get("pending_update") if isinstance(states, dict) else None
     if not isinstance(marker, dict) or update_arrived(marker, current):
@@ -156,15 +225,39 @@ def pending_update_failure(states: dict, current: str, logs_dir: str) -> str | N
         return None
 
     log_name = os.path.basename(str(marker.get("log") or ""))
-    code = setup_exit_code(os.path.join(logs_dir, log_name)) if log_name else None
+    log_file = os.path.join(logs_dir, log_name) if log_name else ""
+    code = setup_exit_code(log_file) if log_file else None
+    installer = str(marker.get("installer") or "")
+
     if code is None:
-        detail = f" The setup does not seem to have run at all ({log_name or 'no log'})."
+        summary = f"The setup never ran: nothing recorded its exit code."
+    elif code == "missing":
+        summary = "The downloaded setup was gone by the time it was needed."
     elif code == 0:
-        detail = f" The setup reported success, but this is still version {current}."
+        summary = f"The setup reported success, but Minify is still {current}."
     else:
-        detail = f" The setup exited with code {code}."
-    where = f" See logs/{log_name}." if log_name else ""
-    return f"The update to {target} did not install.{detail}{where} The setup can also be run by hand from the releases page."
+        summary = f"The setup stopped with exit code {code}."
+
+    heading = f"The update to {target} did not install."
+    return {
+        "version": target,
+        "current": current,
+        "summary": f"{heading} {summary}",
+        "exit_code": code,
+        "log": log_name,
+        "tail": log_tail(log_file) if log_file else [],
+        "installer": installer,
+        "can_retry": bool(installer) and os.path.exists(installer),
+    }
+
+
+def pending_update_failure(states: dict, current: str, logs_dir: str) -> str | None:
+    """The one-line version of `update_failure`, for the terminal."""
+    report = update_failure(states, current, logs_dir)
+    if report is None:
+        return None
+    where = f" See logs/{report['log']}." if report["log"] else ""
+    return f"{report['summary']}{where} The setup can also be run by hand from the releases page."
 
 
 def current_app_executable() -> str:

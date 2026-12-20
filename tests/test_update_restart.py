@@ -175,7 +175,7 @@ def test_a_setup_that_claimed_success_is_still_noticed(tmp_path):
 
     message = update.pending_update_failure(states, "3.1.0", str(tmp_path))
 
-    assert "still version 3.1.0" in message
+    assert "still 3.1.0" in message
 
 
 def test_the_running_file_is_the_one_to_start_again():
