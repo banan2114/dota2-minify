@@ -85,28 +85,20 @@ jobs:
       - name: Build the helper binary
         run: cargo build
 
-      - name: Locate the built binary
-        working-directory: .
-        shell: bash
-        run: |
-          ls -l rust/minify-vpk/target/debug 2>&1 | head -20 | while IFS= read -r line; do
-            echo "::warning title=target-debug::${line}"
-          done
-
       - name: Install Python for the cross-check
         uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.13"
 
       - name: Install Python dependencies
-        working-directory: .
+        working-directory: ${{ github.workspace }}
         run: uv sync --group dev
 
       - name: Cross-check the crate against the Python VPK library
-        working-directory: .
+        working-directory: ${{ github.workspace }}
         shell: bash
         env:
-          MINIFY_VPK_BIN: rust/minify-vpk/target/debug/minify-vpk${{ runner.os == 'Windows' && '.exe' || '' }}
+          MINIFY_VPK_BIN: ${{ github.workspace }}/rust/minify-vpk/target/debug/minify-vpk${{ runner.os == 'Windows' && '.exe' || '' }}
         # The job log is only readable from the runner, so failures are repeated as
         # annotations, which the API hands back for later inspection.
         run: |
