@@ -19,7 +19,25 @@ permissions:
   actions: read
 
 jobs:
+  verify-version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag against Minify/core/base.py
+        run: |
+          version="$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' Minify/core/base.py)"
+          tag_part="$(sed -n 's/^BUILD_TAG = "\(.*\)"$/\1/p' Minify/core/base.py)"
+          expected="v$version"
+          if [ -n "$tag_part" ]; then expected="$expected-$tag_part"; fi
+          if [ "${{ github.ref_name }}" != "$expected" ]; then
+            echo "Tag ${{ github.ref_name }} does not match $expected from Minify/core/base.py." >&2
+            echo "Bump VERSION/BUILD_TAG before tagging, otherwise the file names and the updater disagree." >&2
+            exit 1
+          fi
+          echo "Tag ${{ github.ref_name }} matches Minify/core/base.py."
+
   release:
+    needs: verify-version
     uses: ./.github/workflows/release.yml
     with:
       release_name: ${{ github.ref_name }}
