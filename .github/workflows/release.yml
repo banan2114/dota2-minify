@@ -139,9 +139,10 @@ jobs:
       - name: Build the web interface
         timeout-minutes: 10
         run: uv run python scripts/build.py --skip-pyinstaller --skip-assets
-      # TEMPORARY diagnostic wrapper: the freeze stalls on this runner and the raw job log
-      # is not readable from here, so the tail of the PyInstaller log is surfaced as a
-      # check annotation when the time budget runs out. Revert once the stage is fixed.
+      # TEMPORARY diagnostic wrapper: PyInstaller reaches "Looking for dynamic libraries"
+      # in about eighteen seconds and then makes no progress on this runner. The raw job
+      # log cannot be read from here, so the stage is wrapped: if it stalls, a py-spy
+      # stack dump and the log tail are published as check annotations.
       - name: Freeze the application with PyInstaller
         timeout-minutes: 15
         shell: pwsh
@@ -154,7 +155,7 @@ jobs:
               "--distpath", "dist", "--workpath", "build", "Minify.spec" `
             -WorkingDirectory "scripts" -NoNewWindow -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
-          if ($proc.WaitForExit(480000)) {
+          if ($proc.WaitForExit(240000)) {
             if ($proc.ExitCode -ne 0) {
               $tail = (@(Get-Content $out -Tail 20) + @(Get-Content $err -Tail 20)) -join " | "
               Write-Output "::error title=pyinstaller failed::$tail"
@@ -162,9 +163,11 @@ jobs:
             }
             Write-Output "PyInstaller finished."
           } else {
+            $stack = (& uvx py-spy dump --pid $proc.Id 2>&1 | Out-String)
+            $tail = (@(Get-Content $out -Tail 10) + @(Get-Content $err -Tail 10)) -join " | "
             $proc.Kill()
-            $tail = (@(Get-Content $out -Tail 25) + @(Get-Content $err -Tail 15)) -join " | "
-            Write-Output "::error title=pyinstaller stalled::$tail"
+            Write-Output "::error title=pyinstaller stalled log::$tail"
+            Write-Output "::error title=pyinstaller stalled stack::$($stack.Substring(0, [Math]::Min(6000, $stack.Length)))"
             exit 1
           }
       - name: Package release assets
