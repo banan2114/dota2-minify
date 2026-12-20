@@ -105,7 +105,7 @@ jobs:
           if [ ! -f "$MINIFY_VPK_BIN" ]; then
             echo "::error title=crosscheck::no binary at $MINIFY_VPK_BIN"
           fi
-          if uv run pytest tests/test_vpk_crosscheck.py tests/test_vpk_native.py -q > crosscheck.log 2>&1; then
+          if uv run pytest tests/test_vpk_crosscheck.py tests/test_vpk_native.py tests/test_vpk_utils.py -q > crosscheck.log 2>&1; then
             exit 0
           fi
           grep -E "^(E |FAILED|> )|assert" crosscheck.log | head -10 | while IFS= read -r line; do

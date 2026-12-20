@@ -123,3 +123,68 @@ def test_vpk_utils_extract_leaves_existing_files_alone(tmp_path):
 
     assert (target / "a.txt").read_bytes() == b"local"
     assert _extracted_lines(add_text) == []
+
+
+def _section(path, offset, size):
+    return path.read_bytes()[offset : offset + size]
+
+
+def _header(path):
+    import struct
+
+    return struct.unpack("<7I", path.read_bytes()[:28])
+
+
+@needs_binary
+def test_helper_builds_an_archive_the_python_library_accepts(tmp_path):
+    source = tmp_path / "tree"
+    source.mkdir()
+    (source / "a.txt").write_bytes(b"hello minify\n")
+    (source / "b.bin").write_bytes(b"BINARY\x00\x01\x02")
+    pak = tmp_path / "built_dir.vpk"
+
+    assert vpk_native.pack(str(source), str(pak), 16) is True
+
+    opened = vpk.open(str(pak))
+    assert opened["a.txt"].read() == b"hello minify\n"
+    assert opened["b.bin"].read() == b"BINARY\x00\x01\x02"
+    assert opened.verify()
+
+
+@needs_binary
+def test_helper_writes_a_chunk_table_for_external_chunks(tmp_path):
+    import hashlib
+    import struct
+
+    source = tmp_path / "tree"
+    source.mkdir()
+    (source / "a.bin").write_bytes(b"A" * 20)
+    (source / "b.bin").write_bytes(b"B" * 20)
+    pak = tmp_path / "chunks_dir.vpk"
+
+    assert vpk_native.pack(str(source), str(pak), 20) is True
+
+    _, _, tree_size, data_size, hash_size, _, _ = _header(pak)
+    assert hash_size == 2 * 28
+    table = _section(pak, 28 + tree_size + data_size, hash_size)
+    for index, name in enumerate(["chunks_000.vpk", "chunks_001.vpk"]):
+        record = table[index * 28 : (index + 1) * 28]
+        archive, _, offset, length = struct.unpack_from("<HHII", record)
+        assert (archive, offset, length) == (index, 0, 20)
+        block = (tmp_path / name).read_bytes()[offset : offset + length]
+        assert hashlib.md5(block).digest() == record[12:28]
+
+
+@needs_binary
+def test_helper_keeps_embedded_data_out_of_the_chunk_table(tmp_path):
+    source = tmp_path / "tree"
+    source.mkdir()
+    (source / "a.bin").write_bytes(b"A" * 20)
+    pak = tmp_path / "embedded_dir.vpk"
+
+    assert vpk_native.pack(str(source), str(pak), None) is True
+
+    _, _, _, data_size, hash_size, _, _ = _header(pak)
+    assert data_size == 20
+    assert hash_size == 0
+    assert vpk.open(str(pak))["a.bin"].read() == b"A" * 20

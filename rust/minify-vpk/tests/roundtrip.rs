@@ -61,8 +61,93 @@ fn invalid_paths_and_chunk_sizes_fail() {
     }
     builder.add_bytes("file", b"123").unwrap();
     assert!(builder.write(tmp.0.join("zero.vpk"), Some(0)).is_err());
-    assert!(builder.write(tmp.0.join("small.vpk"), Some(2)).is_err());
-    assert!(!tmp.0.join("small.vpk").exists());
+    builder.write(tmp.0.join("small.vpk"), Some(2)).unwrap();
+}
+
+fn check_chunk_hashes(path: &std::path::Path, chunks: &[(u16, Vec<u8>)]) {
+    let bytes = fs::read(path).unwrap();
+    let word = |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap()) as usize;
+    let start = 28 + word(8) + word(12);
+    let size = word(16);
+    assert_eq!(size % 28, 0);
+    let mut records = bytes[start..start + size].as_chunks::<28>().0.iter();
+    for (index, data) in chunks {
+        let actual = if *index == 0x7fff {
+            let tree_size = word(8);
+            bytes[28 + tree_size..28 + tree_size + word(12)].to_vec()
+        } else {
+            let stem = path.file_stem().unwrap().to_str().unwrap();
+            let stem = stem.strip_suffix("_dir").unwrap_or(stem);
+            fs::read(path.with_file_name(format!("{stem}_{index:03}.vpk"))).unwrap()
+        };
+        assert_eq!(&actual, data);
+        for (block_index, block) in actual.chunks(1024 * 1024).enumerate() {
+            let record = records.next().unwrap();
+            assert_eq!(u16::from_le_bytes(record[0..2].try_into().unwrap()), *index);
+            assert_eq!(&record[2..4], &[0, 0]);
+            assert_eq!(
+                u32::from_le_bytes(record[4..8].try_into().unwrap()) as usize,
+                block_index * 1024 * 1024
+            );
+            assert_eq!(
+                u32::from_le_bytes(record[8..12].try_into().unwrap()) as usize,
+                block.len()
+            );
+            assert_eq!(&record[12..28], &minify_vpk::md5::digest(block));
+        }
+    }
+    assert!(records.next().is_none());
+    Pak::open(path).unwrap().verify_self_hashes().unwrap();
+}
+
+#[test]
+fn chunk_hashes_and_oversized_files() {
+    let tmp = common::Temp::new();
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("a", &[1; 170]).unwrap();
+    builder.add_bytes("b", &[2; 180]).unwrap();
+    builder.add_bytes("c", &[3; 120]).unwrap();
+    let path = tmp.0.join("blocks_dir.vpk");
+    builder.write(&path, Some(300)).unwrap();
+    let mut second = vec![2; 180];
+    second.extend(vec![3; 120]);
+    check_chunk_hashes(&path, &[(0, vec![1; 170]), (1, second)]);
+
+    let mut big = PakBuilder::new();
+    big.add_bytes("a", &vec![4; 500]).unwrap();
+    big.add_bytes("b", &vec![5; 500]).unwrap();
+    let path = tmp.0.join("big_dir.vpk");
+    big.write(&path, Some(1)).unwrap();
+    check_chunk_hashes(&path, &[(0, vec![4; 500]), (1, vec![5; 500])]);
+    let pak = Pak::open(path).unwrap();
+    for (name, expected) in [("a", vec![4; 500]), ("b", vec![5; 500])] {
+        let mut data = Vec::new();
+        pak.read_entry(name, &mut data).unwrap();
+        assert_eq!(data, expected);
+    }
+}
+
+#[test]
+fn hash_blocks_cross_file_boundaries() {
+    let tmp = common::Temp::new();
+    let mut builder = PakBuilder::new();
+    let first = vec![7; 1024 * 1024 - 10];
+    let second = vec![8; 100];
+    builder.add_bytes("a", &first).unwrap();
+    builder.add_bytes("b", &second).unwrap();
+    let mut data = first;
+    data.extend(second);
+    // Data embedded in the directory file has no chunk table of its own.
+    let embedded = tmp.0.join("embedded.vpk");
+    builder.write(&embedded, None).unwrap();
+    let bytes = fs::read(&embedded).unwrap();
+    assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 0);
+    let mut read = Vec::new();
+    Pak::open(&embedded).unwrap().read_entry("a", &mut read).unwrap();
+    assert_eq!(read, data);
+    let external = tmp.0.join("external_dir.vpk");
+    builder.write(&external, Some(2_000_000)).unwrap();
+    check_chunk_hashes(&external, &[(0, data)]);
 }
 
 #[test]
@@ -119,7 +204,9 @@ fn self_hash_section_and_repeat_extraction() {
     assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()), 48);
     let tree_size = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
     let data_size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-    let start = 28 + tree_size + data_size;
+    let chunk_size = u32::from_le_bytes(bytes[16..20].try_into().unwrap()) as usize;
+    let chunk_start = 28 + tree_size + data_size;
+    let start = chunk_start + chunk_size;
     Pak::open(&path).unwrap().verify_self_hashes().unwrap();
     assert_eq!(
         minify_vpk::md5::digest(&bytes[28..28 + tree_size]),
@@ -132,10 +219,7 @@ fn self_hash_section_and_repeat_extraction() {
     assert_eq!(bytes.len(), start + 48);
     assert_eq!(
         &bytes[start + 16..start + 32],
-        &[
-            0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8,
-            0x42, 0x7e,
-        ]
+        &minify_vpk::md5::digest(&bytes[chunk_start..start])
     );
     let target = tmp.0.join("out");
     assert_eq!(Pak::extract_all(&path, &target, |_| true).unwrap(), 1);
@@ -282,7 +366,7 @@ fn failed_forced_build_keeps_previous_archive() {
     original.write(&path, Some(3)).unwrap();
     let mut replacement = PakBuilder::new();
     replacement.add_bytes("too-large.txt", b"1234").unwrap();
-    assert!(replacement.write_with_force(&path, Some(3), true).is_err());
+    assert!(replacement.write_with_force(&path, Some(0), true).is_err());
     let pak = Pak::open(&path).unwrap();
     pak.verify_self_hashes().unwrap();
     let mut data = Vec::new();

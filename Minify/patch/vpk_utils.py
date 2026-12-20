@@ -21,6 +21,11 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
     Each external archive is capped at chunk_size bytes. When chunk_size is None,
     file data is embedded in the directory VPK.
     """
+    # The Rust helper takes the whole job when it can; on any refusal the code below
+    # builds the same archive family in Python.
+    if vpk_native.pack(source_dir, output_vpk_dir_path, chunk_size):
+        return
+
     base_name = os.path.splitext(output_vpk_dir_path)[0]
     chunk_prefix = base_name[:-4] if base_name.endswith("_dir") else base_name
     output_dir = os.path.dirname(output_vpk_dir_path) or "."

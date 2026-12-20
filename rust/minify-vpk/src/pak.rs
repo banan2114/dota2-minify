@@ -10,6 +10,7 @@ use crate::md5::{self, Md5};
 const MAGIC: u32 = 0x55aa1234;
 const DIR: u16 = 0x7fff;
 const BUFFER: usize = 64 * 1024;
+const HASH_BLOCK: u64 = 1024 * 1024;
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
@@ -421,6 +422,75 @@ impl<W: Write> Write for HashWriter<W> {
     }
 }
 
+#[derive(Default)]
+struct BlockHashes {
+    archive: Option<u16>,
+    offset: u64,
+    used: u32,
+    hash: Md5,
+    records: Vec<u8>,
+}
+
+impl BlockHashes {
+    fn start(&mut self, archive: u16) {
+        // Anything embedded in the directory file stays out of the table, which is what
+        // the Python packer this replaces writes and what the game already consumes.
+        let target = (archive != DIR).then_some(archive);
+        if self.archive != target {
+            self.finish_block();
+            self.archive = target;
+            self.offset = 0;
+            self.used = 0;
+            self.hash = Md5::new();
+        }
+    }
+
+    fn update(&mut self, mut data: &[u8]) {
+        while !data.is_empty() {
+            let n = data.len().min(HASH_BLOCK as usize - self.used as usize);
+            self.hash.update(&data[..n]);
+            self.used += n as u32;
+            data = &data[n..];
+            if u64::from(self.used) == HASH_BLOCK {
+                self.finish_block();
+            }
+        }
+    }
+
+    fn finish_block(&mut self) {
+        if let Some(archive) = self.archive {
+            if self.used != 0 {
+                self.records.extend_from_slice(&archive.to_le_bytes());
+                self.records.extend_from_slice(&0u16.to_le_bytes());
+                self.records
+                    .extend_from_slice(&(self.offset as u32).to_le_bytes());
+                self.records.extend_from_slice(&self.used.to_le_bytes());
+                self.records
+                    .extend_from_slice(&std::mem::take(&mut self.hash).finish());
+                self.offset += u64::from(self.used);
+                self.used = 0;
+            }
+        }
+    }
+}
+
+struct BlockWriter<'a> {
+    writer: &'a mut dyn Write,
+    hashes: &'a mut BlockHashes,
+}
+
+impl Write for BlockWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.writer.write(data)?;
+        self.hashes.update(&data[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.writer.flush()
+    }
+}
+
 fn validate_path(path: &str) -> Result<()> {
     if path.is_empty() || path.contains("..") || path.contains(['\\', ':', '\0']) {
         return Err(invalid("unsafe entry path"));
@@ -647,10 +717,7 @@ impl PakBuilder {
             let limit = chunk_size
                 .unwrap_or(u64::from(u32::MAX))
                 .min(u64::from(u32::MAX));
-            if size > limit {
-                return Err(invalid("file exceeds chunk size"));
-            }
-            if offset + size > limit {
+            if offset != 0 && offset + size > limit {
                 if chunk_size.is_none() {
                     return Err(invalid("data section too large"));
                 }
@@ -671,6 +738,21 @@ impl PakBuilder {
             ));
             offset += size;
         }
+        let mut archive_sizes = BTreeMap::<u16, u64>::new();
+        for &(_, _, _, archive, offset, size) in &records {
+            if archive == DIR {
+                continue;
+            }
+            let end = u64::from(offset) + u64::from(size);
+            let total = archive_sizes.entry(archive).or_default();
+            *total = (*total).max(end);
+        }
+        let block_count: u64 = archive_sizes
+            .values()
+            .map(|size| size.div_ceil(HASH_BLOCK))
+            .sum();
+        let hash_size =
+            u32::try_from(block_count * 28).map_err(|_| invalid("chunk hash section too large"))?;
         let mut tree = Vec::new();
         type Record = (u32, u16, u32, u32);
         let mut groups: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Record>>> = BTreeMap::new();
@@ -719,12 +801,14 @@ impl PakBuilder {
                 inner: BufWriter::new(file),
                 hash: Md5::new(),
             };
-            for n in [MAGIC, 2, tree_size, data_size, 0, 48, 0] {
+            for n in [MAGIC, 2, tree_size, data_size, hash_size, 48, 0] {
                 dir.write_all(&n.to_le_bytes())?;
             }
             dir.write_all(&tree)?;
             let mut chunk: Option<(u16, BufWriter<File>)> = None;
+            let mut hashes = BlockHashes::default();
             for (_, source, expected, archive, _, size) in records {
+                hashes.start(archive);
                 let writer: &mut dyn Write = if archive == DIR {
                     &mut dir
                 } else {
@@ -744,7 +828,11 @@ impl PakBuilder {
                 };
                 let mut reader = source.reader()?;
                 let mut crc = Crc::new();
-                copy_crc(&mut reader, &mut { writer }, u64::from(size), &mut crc)?;
+                let mut blocks = BlockWriter {
+                    writer,
+                    hashes: &mut hashes,
+                };
+                copy_crc(&mut reader, &mut blocks, u64::from(size), &mut crc)?;
                 let mut extra = [0];
                 if reader.read(&mut extra)? != 0 || crc.finish() != expected {
                     return Err(invalid("source changed during build"));
@@ -753,8 +841,13 @@ impl PakBuilder {
             if let Some((_, mut file)) = chunk {
                 file.flush()?;
             }
+            hashes.finish_block();
+            if hashes.records.len() != hash_size as usize {
+                return Err(invalid("chunk hash size mismatch"));
+            }
+            dir.write_all(&hashes.records)?;
             dir.write_all(&md5::digest(&tree))?;
-            dir.write_all(&md5::digest(b""))?;
+            dir.write_all(&md5::digest(&hashes.records))?;
             let whole_hash = dir.hash.clone().finish();
             dir.write_all(&whole_hash)?;
             dir.flush()?;

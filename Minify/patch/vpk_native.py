@@ -14,6 +14,7 @@ from core import base, log, timing
 HELPER_NAME = "minify-vpk.exe" if os.name == "nt" else "minify-vpk"
 HELPER_TIMEOUT = 1800
 EXTRACT_TIMING = "vpk extract (rust)"
+PACK_TIMING = "vpk pack (rust)"
 
 
 def binary_path():
@@ -59,4 +60,16 @@ def extract(pak_path, target_dir, paths):
     if _run(*args) is None:
         return False
     timing.record(EXTRACT_TIMING, time.perf_counter() - started)
+    return True
+
+
+def pack(source_dir, output_vpk_dir_path, chunk_size):
+    """Build the archive family with the helper. False means "do it in Python"."""
+    args = ["create", str(source_dir), str(output_vpk_dir_path), "--force"]
+    if chunk_size is not None:
+        args += ["--chunk-size", str(chunk_size)]
+    started = time.perf_counter()
+    if _run(*args) is None:
+        return False
+    timing.record(PACK_TIMING, time.perf_counter() - started)
     return True
