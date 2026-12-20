@@ -51,7 +51,7 @@ def test_resourcecompiler_writes_combined_log_and_validates():
     result = MagicMock(returncode=0, stdout=b"stderr warning\nOK: 1 compiled, 0 failed, 0 skipped\n")
     with (
         mock_patch.object(helper.base, "log_rescomp", "resourcecompiler-test.log"),
-        mock_patch("helper.subprocess.run", return_value=result),
+        mock_patch("helper.cancel.run", return_value=result),
         mock_patch("builtins.open", mock_open := MagicMock()),
     ):
         helper.compile()
