@@ -5,8 +5,15 @@ import os
 import platform
 import sys
 
-VERSION = "2.0.2"  # keep it in sync with upstream: mods are matched against this string
-TITLE = f"Minify {VERSION}"
+# Upstream release this fork is based on. Keep it in sync with upstream: community mods are
+# matched against this exact string, so it must not carry a suffix.
+VERSION = "2.0.2"
+# Fork build marker. Bumped with every fork release; the updater compares this against the
+# release tag, which is how a fork build offers its own updates without pretending to be
+# upstream. Leave empty for a pristine upstream build.
+BUILD_TAG = "patched.1"
+DISPLAY_VERSION = f"{VERSION}-{BUILD_TAG}" if BUILD_TAG else VERSION
+TITLE = f"Minify {DISPLAY_VERSION}"
 
 OS = platform.system()
 MACHINE = platform.machine().lower()

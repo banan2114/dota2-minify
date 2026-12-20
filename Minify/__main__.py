@@ -41,7 +41,7 @@ app = typer.Typer(
 
 def _version_callback(value: bool) -> None:
     if value:
-        print(base.VERSION)
+        print(base.DISPLAY_VERSION)
         raise typer.Exit()
 
 

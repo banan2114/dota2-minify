@@ -120,6 +120,13 @@ def test_import_legacy_mods_without_backups_is_a_noop(update_env):
     assert api.import_legacy_mods(True) == {"migrated": [], "backed_up": [], "removed": []}
 
 
+def test_display_version_keeps_the_upstream_number():
+    # Community mods are matched against `VERSION` by exact string, so the fork marker
+    # must never leak into it: only the displayed version may carry the suffix.
+    assert "-" not in base.VERSION
+    assert base.DISPLAY_VERSION.startswith(base.VERSION)
+
+
 def test_install_kind_detection(tmp_path, monkeypatch):
     executable = tmp_path / "Minify.exe"
     executable.touch()

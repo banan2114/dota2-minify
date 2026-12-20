@@ -113,7 +113,9 @@ class Api:
         return bool(base.FROZEN)
 
     def get_version(self) -> str:
-        return base.VERSION
+        # `DISPLAY_VERSION`, not `VERSION`: the update check compares it against release
+        # tags, so a fork build versioned `2.0.2-patched.1` can offer `2.0.2-patched.2`.
+        return base.DISPLAY_VERSION
 
     @staticmethod
     def is_portable() -> bool:

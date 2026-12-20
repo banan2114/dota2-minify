@@ -225,7 +225,7 @@ def _ram_section() -> list[str]:
 
 def build_diagnostics() -> str:
     "Builds the contents of diag.txt included in debug zips. Every section is independently guarded."
-    lines = [f"minify: {base.VERSION}", ""]
+    lines = [f"minify: {base.DISPLAY_VERSION}", ""]
     sections = (
         _system_section,
         _cpu_section,
