@@ -210,3 +210,37 @@ def run_directly(stage, expected=0):
     assert result.exists(), state
     assert update.setup_exit_code(log_file) == expected, state
     return log_file
+
+
+@WINDOWS_ONLY
+def test_experiment_spawn(stage):
+    """Temporary: which way of starting a detached process works here."""
+    variants = {
+        "detached_group": getattr(subprocess, "DETACHED_PROCESS", 0)
+        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        "detached_only": getattr(subprocess, "DETACHED_PROCESS", 0),
+        "no_window": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        "plain": 0,
+    }
+    notes = []
+    for name, flags in variants.items():
+        target = stage["dir"] / f"{name}.txt"
+        try:
+            subprocess.Popen(
+                [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", f'>"{target}" echo variant={name}'],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+                creationflags=flags,
+            )
+            notes.append(f"{name}=spawned")
+        except OSError as error:
+            notes.append(f"{name}=raised {error}")
+    time.sleep(6)
+    for name in variants:
+        path = stage["dir"] / f"{name}.txt"
+        notes.append(
+            f"{name}:{'MISSING' if not path.exists() else path.read_text(encoding='ascii', errors='replace')!r}"
+        )
+    assert all("variant=" in note for note in notes), " | ".join(notes)
