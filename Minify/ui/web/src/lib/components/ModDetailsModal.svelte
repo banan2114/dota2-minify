@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { Ban, Braces, ChevronRight, Code, File, FileCode, FolderTree, Palette } from "lucide-svelte";
   import { marked } from "marked";
   import markedAlert from "marked-alert";
   import hljs from "highlight.js";
@@ -139,23 +140,17 @@
     });
   }
 
-  function getMethodIcon(type: string): string {
-    switch (type) {
-      case "tree":
-        return "📁";
-      case "blacklist":
-        return "🚫";
-      case "json":
-        return "{ }";
-      case "css":
-        return "🎨";
-      case "python":
-        return "🐍";
-      case "xml":
-        return "🏷️";
-      default:
-        return "📄";
-    }
+  const methodIcons: Record<string, typeof File> = {
+    tree: FolderTree,
+    blacklist: Ban,
+    json: Braces,
+    css: Palette,
+    python: FileCode,
+    xml: Code,
+  };
+
+  function getMethodIcon(type: string) {
+    return methodIcons[type] ?? File;
   }
 
   async function fetchDetails(name: string, lang?: string) {
@@ -261,8 +256,12 @@
                 <details class="mod-method-details">
                   <summary class="mod-method-summary">
                     <div class="summary-left">
-                      <span class="summary-arrow">▶</span>
-                      <span class="method-icon">{getMethodIcon(method.type)}</span>
+                      <span class="summary-arrow">
+                        <ChevronRight size={12} strokeWidth={3} />
+                      </span>
+                      <span class="method-icon">
+                        <svelte:component this={getMethodIcon(method.type)} size={13} />
+                      </span>
                       <span class="method-name">{method.name}</span>
                     </div>
                     {#if method.badge}
@@ -359,7 +358,7 @@
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
     z-index: 1000;
     display: flex;
     align-items: center;
@@ -368,13 +367,13 @@
 
   .modal-card {
     --modal-height: 80vh;
-    background: var(--modal-bg, #fff);
+    background: var(--modal-bg);
     width: 80vw;
     height: var(--modal-height);
-    border: 1px solid var(--modal-border, #000);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     container-type: size;
   }
 
@@ -384,33 +383,33 @@
     justify-content: space-between;
     height: 38px;
     padding: 6px 8px;
-    border-bottom: 1px solid var(--border-color, #000);
+    border-bottom: 1px solid var(--border-color);
     box-sizing: border-box;
   }
 
   .modal-header h2 {
-    font-size: 15px;
+    font-size: 14px;
     font-weight: bold;
     margin: 0;
     line-height: 1.2;
   }
 
   .close-btn {
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    border: 1px solid var(--btn-border);
     padding: 2px 8px;
     cursor: pointer;
   }
 
   .close-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .close-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .modal-body {
@@ -428,7 +427,7 @@
     padding: 24px;
     text-align: center;
     font-size: 13px;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
   }
 
   .mod-overview {
@@ -481,7 +480,7 @@
   }
 
   .image-preview-btn:hover img {
-    border-color: var(--accent, #ffd55e);
+    border-color: var(--accent);
   }
 
   .image-wrapper img {
@@ -489,7 +488,7 @@
     max-height: 58vh;
     object-fit: contain;
     display: block;
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
   }
 
   .lightbox-backdrop {
@@ -504,8 +503,8 @@
   }
 
   .lightbox-card {
-    background: var(--modal-bg, #fff);
-    border: 1px solid var(--modal-border, #000);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
     max-width: 92vw;
@@ -519,8 +518,8 @@
     justify-content: space-between;
     height: 38px;
     padding: 6px 12px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--modal-bg);
     gap: 12px;
     box-sizing: border-box;
   }
@@ -528,7 +527,7 @@
   .lightbox-title {
     font-size: 13px;
     font-weight: bold;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -540,7 +539,7 @@
     justify-content: center;
     overflow: hidden;
     padding: 12px;
-    background: var(--terminal-bg, var(--bg-primary, #000));
+    background: var(--terminal-bg);
     cursor: zoom-out;
   }
 
@@ -553,9 +552,9 @@
 
   .notes-content {
     width: 100%;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-primary, #fff);
-    color: var(--text-primary, #000);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-primary);
     padding: 16px 20px;
     font-size: 13px;
     line-height: 1.5;
@@ -563,12 +562,12 @@
   }
 
   .notes-content :global(.markdown-alert) {
-    border: 1px solid var(--border-color, #000);
-    border-left: 4px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--border-color);
     padding: 6px 10px;
     margin: 6px 0;
-    background: var(--bg-secondary, #fff);
-    color: var(--text-primary, #000);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
   }
 
   .notes-content :global(.markdown-alert-title) {
@@ -605,11 +604,11 @@
   }
 
   .notes-content :global(pre) {
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
     padding: 8px 12px;
     margin: 6px 0;
-    background: var(--bg-secondary, #f8f9fa);
-    color: var(--text-primary, #000);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
     overflow-x: auto;
   }
 
@@ -621,12 +620,12 @@
   }
 
   .notes-content :global(code) {
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
     padding: 1px 4px;
     font-family: monospace;
     font-size: 12px;
-    background: var(--bg-secondary, transparent);
-    color: var(--text-primary, inherit);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
   }
 
   .mod-methods-section {
@@ -639,8 +638,8 @@
 
   .mod-method-details {
     width: 100%;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-primary, #fff);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
     box-sizing: border-box;
   }
 
@@ -649,8 +648,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    background: var(--bg-secondary, #f4f4f4);
-    color: var(--text-primary, #000);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
     cursor: pointer;
     font-size: 13px;
     font-weight: bold;
@@ -663,8 +662,8 @@
   }
 
   .mod-method-summary:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    color: var(--text-primary, #000);
+    background: var(--btn-hover-bg);
+    color: var(--text-primary);
   }
 
   .summary-left {
@@ -674,9 +673,9 @@
   }
 
   .summary-arrow {
-    display: inline-block;
-    font-size: 9px;
-    color: var(--text-muted, #888);
+    display: inline-flex;
+    flex: none;
+    color: var(--text-muted);
     transition: transform 0.15s ease;
   }
 
@@ -685,9 +684,10 @@
   }
 
   .method-icon {
-    font-size: 13px;
     display: inline-flex;
     align-items: center;
+    flex: none;
+    color: var(--text-secondary);
   }
 
   .method-name {
@@ -698,19 +698,19 @@
   .summary-badge {
     font-size: 11px;
     font-weight: normal;
-    color: var(--text-muted, #888);
-    background: var(--bg-tertiary, #e8e8e8);
+    color: var(--text-muted);
+    background: var(--bg-tertiary);
     padding: 2px 6px;
-    border: 1px solid var(--border-color, #000);
+    border: 1px solid var(--border-color);
     font-family: var(--font-mono, monospace);
   }
 
   .mod-method-body {
-    border-top: 1px solid var(--border-color, #000);
+    border-top: 1px solid var(--border-color);
     max-height: calc(var(--modal-height, 60vh) * 0.8);
     max-height: 60cqh;
     overflow: auto;
-    background: var(--terminal-bg, var(--bg-primary, #fff));
+    background: var(--terminal-bg);
   }
 
   .code-view {
@@ -718,9 +718,9 @@
     font-family: var(--font-mono, monospace);
     font-size: 12px;
     line-height: 20px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     overflow: auto;
-    background: var(--bg-secondary, #f8f9fa);
+    background: var(--bg-secondary);
   }
 
   .code-lines {
@@ -736,7 +736,7 @@
   }
 
   .code-row:hover {
-    background: var(--btn-hover-bg, rgba(0, 0, 0, 0.04));
+    background: var(--btn-hover-bg);
   }
 
   .line-no {
@@ -744,11 +744,11 @@
     min-width: 44px;
     text-align: right;
     padding-right: 12px;
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     user-select: none;
-    border-right: 1px solid var(--border-color, #000);
+    border-right: 1px solid var(--border-color);
     margin-right: 12px;
-    background: var(--bg-primary, #fff);
+    background: var(--bg-primary);
   }
 
   .line-content {
@@ -759,48 +759,48 @@
 
   .empty-method-content {
     padding: 16px;
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-style: italic;
     font-family: var(--font-mono, monospace);
   }
 
   :global(.hljs-keyword),
   :global(.token-keyword) {
-    color: var(--accent, #ffd55e);
+    color: var(--code-keyword);
     font-weight: bold;
   }
 
   :global(.hljs-string),
   :global(.token-string) {
-    color: #10b981;
+    color: var(--code-string);
   }
 
   :global(.hljs-number),
   :global(.token-number) {
-    color: var(--log-warning, #d97706);
+    color: var(--code-number);
   }
 
   :global(.hljs-literal),
   :global(.hljs-boolean),
   :global(.token-boolean) {
-    color: #a855f7;
+    color: var(--code-constant);
     font-weight: bold;
   }
 
   :global(.hljs-null),
   :global(.token-null) {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-style: italic;
   }
 
   :global(.hljs-punctuation),
   :global(.token-punctuation) {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
   }
 
   :global(.hljs-comment),
   :global(.token-comment) {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-style: italic;
   }
 
@@ -808,7 +808,7 @@
   :global(.hljs-attribute),
   :global(.token-key),
   :global(.token-attr-name) {
-    color: var(--accent, #ffd55e);
+    color: var(--code-keyword);
     font-weight: bold;
   }
 
@@ -816,13 +816,13 @@
   :global(.hljs-selector-class),
   :global(.hljs-selector-id),
   :global(.token-selector) {
-    color: var(--accent, #ffd55e);
+    color: var(--code-keyword);
   }
 
   :global(.hljs-tag),
   :global(.hljs-name),
   :global(.token-tag) {
-    color: var(--accent, #ffd55e);
+    color: var(--code-keyword);
     font-weight: bold;
   }
 
@@ -834,7 +834,7 @@
 
   :global(.hljs-property),
   :global(.token-property) {
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   :global(.hljs-value),
@@ -844,22 +844,22 @@
 
   .modal-footer {
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-top: 1px solid var(--border-color);
+    background: var(--modal-bg);
     display: flex;
     justify-content: flex-end;
   }
 
   .btn-close {
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    color: var(--btn-text);
+    border: 1px solid var(--btn-border);
     padding: 4px 12px;
     cursor: pointer;
   }
 
   .btn-close:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 </style>

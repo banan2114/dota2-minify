@@ -13,6 +13,11 @@
 
   --accent: #ffd55e;
   --accent-text: #000000;
+  --accent-ink: #ffd55e;
+  --code-keyword: #ffd55e;
+  --code-string: #7ee787;
+  --code-number: #ffb86c;
+  --code-constant: #d2a8ff;
 
   --btn-bg: #1e1e1e;
   --btn-text: #e0e0e0;

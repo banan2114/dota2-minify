@@ -33,14 +33,14 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
   }
   .modal-card {
     width: 480px;
     max-width: 90vw;
-    background: var(--bg-primary, #fff);
-    color: var(--text-primary, #111);
-    border: 1px solid var(--border-color, #e0e0e0);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
   }
   .modal-header,
   .modal-body,
@@ -48,11 +48,11 @@
     padding: 12px 16px;
   }
   .modal-header {
-    border-bottom: 1px solid var(--border-color, #e0e0e0);
+    border-bottom: 1px solid var(--border-color);
   }
   .modal-header h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: 14px;
   }
   .modal-body {
     font-size: 13px;
@@ -66,15 +66,15 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    border-top: 1px solid var(--border-color, #e0e0e0);
-    background: var(--bg-secondary, #f8f9fa);
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-secondary);
   }
   .btn {
     padding: 6px 14px;
     cursor: pointer;
   }
   .btn-import {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
+    background: var(--accent);
+    color: var(--accent-text);
   }
 </style>

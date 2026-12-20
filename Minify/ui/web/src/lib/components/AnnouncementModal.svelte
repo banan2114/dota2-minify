@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ArrowUpRight, X } from "lucide-svelte";
   import { onMount, onDestroy } from "svelte";
   import type { Announcement } from "../types";
   import { getAnnouncementId } from "../announcements";
@@ -69,7 +70,15 @@
             <span class="badge">({currentIndex + 1} / {announcements.length})</span>
           {/if}
         </div>
-        <button class="close-btn" on:click={onClose} title={$t("button_close")}>✕</button>
+        <button
+          class="close-btn"
+          type="button"
+          on:click={onClose}
+          title={$t("button_close")}
+          aria-label={$t("button_close")}
+        >
+          <X size={14} />
+        </button>
       </div>
 
       <div class="modal-body">
@@ -84,7 +93,7 @@
               {#each urls as u}
                 <a href={u} target="_blank" rel="noopener noreferrer" class="url-btn">
                   <span class="url-text">{u}</span>
-                  <span class="url-icon">↗</span>
+                  <span class="url-icon"><ArrowUpRight size={12} /></span>
                 </a>
               {/each}
             </div>
@@ -120,7 +129,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -131,11 +140,11 @@
     width: 500px;
     max-width: 90vw;
     max-height: 85vh;
-    background: var(--modal-bg, #fff);
-    border: 1px solid var(--modal-border, #000);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .modal-header {
@@ -143,8 +152,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .header-title-group {
@@ -161,14 +170,14 @@
 
   .badge {
     font-size: 11px;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
     font-family: inherit;
   }
 
   .close-btn {
     border: none;
     background: transparent;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: bold;
     cursor: pointer;
@@ -185,7 +194,7 @@
 
   .announcement-content {
     font-size: 13px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     line-height: 1.5;
     white-space: pre-wrap;
     word-break: break-word;
@@ -196,14 +205,14 @@
     flex-direction: column;
     gap: 6px;
     padding-top: 8px;
-    border-top: 1px solid var(--border-color, #eee);
+    border-top: 1px solid var(--border-color);
   }
 
   .urls-label {
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
   }
 
   .urls-list {
@@ -218,21 +227,21 @@
     justify-content: space-between;
     padding: 6px 10px;
     font-size: 12px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     text-decoration: none;
-    background: var(--btn-bg, #fff);
-    border: 1px solid var(--btn-border, #000);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
     overflow: hidden;
   }
 
   .url-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .url-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .url-text {
@@ -242,7 +251,8 @@
   }
 
   .url-icon {
-    font-weight: bold;
+    display: inline-flex;
+    flex: none;
     margin-left: 8px;
   }
 
@@ -252,8 +262,8 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-top: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .nav-controls,
@@ -269,9 +279,9 @@
     justify-content: center;
     height: 26px;
     padding: 0 14px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 12px;
     font-weight: bold;
     cursor: pointer;
@@ -284,19 +294,19 @@
 
   .btn-nav:hover:not(:disabled),
   .btn-cancel:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-nav:active:not(:disabled),
   .btn-cancel:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .btn-yes {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 </style>

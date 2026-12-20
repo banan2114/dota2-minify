@@ -34,15 +34,15 @@
     justify-content: space-between;
     gap: 12px;
     padding: 6px 8px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--bg-secondary, #f4f4f4);
-    color: var(--text-primary, #000);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
     font-size: 12px;
     flex-shrink: 0;
   }
 
   .patch-banner.outdated {
-    border-left: 4px solid var(--log-warning, #ff8800);
+    border-left: 4px solid var(--log-warning);
   }
 
   .banner-text {
@@ -59,16 +59,16 @@
   }
 
   .banner-hint {
-    color: var(--text-secondary, #555);
+    color: var(--text-secondary);
   }
 
   .banner-action {
     flex-shrink: 0;
     height: 24px;
     padding: 0 10px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 12px;
     font-weight: bold;
     cursor: pointer;
@@ -76,8 +76,8 @@
   }
 
   .banner-action:hover:not(:disabled) {
-    border-color: var(--btn-hover-border, #ffd55e);
-    background: var(--btn-hover-bg, #f0f0f0);
+    border-color: var(--btn-hover-border);
+    background: var(--btn-hover-bg);
   }
 
   .banner-action:disabled {

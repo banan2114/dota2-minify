@@ -718,8 +718,8 @@
     height: 100%;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
     font-size: 13px;
-    color: var(--text-primary, #000);
-    background: var(--bg-primary, #fff);
+    color: var(--text-primary);
+    background: var(--bg-primary);
     overflow: hidden;
   }
 
@@ -728,8 +728,8 @@
     flex-direction: column;
     height: 100vh;
     width: 100vw;
-    background: var(--bg-primary, #fff);
-    color: var(--text-primary, #000);
+    background: var(--bg-primary);
+    color: var(--text-primary);
     position: relative;
   }
 

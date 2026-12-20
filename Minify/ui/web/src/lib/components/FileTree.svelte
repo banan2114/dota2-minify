@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { ChevronRight, File, Folder, FolderOpen } from "lucide-svelte";
+
   import { t } from "../i18n";
 
   export let node: any;
@@ -32,8 +34,14 @@
 {:else if node.type === "directory"}
   <div class="tree-dir-row" style="padding-left: {depth * 18}px;">
     <button class="tree-toggle-btn" type="button" on:click={toggle}>
-      <span class="tree-chevron {expanded ? 'expanded' : ''}">▶</span>
-      <span class="tree-icon">{expanded ? "📂" : "📁"}</span>
+      <span class="tree-chevron {expanded ? 'expanded' : ''}">
+        <ChevronRight size={12} strokeWidth={3} />
+      </span>
+      {#if expanded}
+        <span class="tree-icon"><FolderOpen size={13} /></span>
+      {:else}
+        <span class="tree-icon"><Folder size={13} /></span>
+      {/if}
       <span class="tree-name">{node.name}</span>
       {#if node.children}
         <span class="tree-badge">({node.children.length})</span>
@@ -47,7 +55,7 @@
   {/if}
 {:else}
   <div class="tree-file-row" style="padding-left: {depth * 18 + 14}px;">
-    <span class="tree-icon">📄</span>
+    <span class="tree-icon"><File size={13} /></span>
     <span class="tree-name">{node.name}</span>
     {#if node.size !== undefined && node.size > 0}
       <span class="file-size">{formatSize(node.size)}</span>
@@ -60,12 +68,12 @@
     padding: 8px 12px;
     font-family: var(--font-mono, monospace);
     font-size: 12px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     overflow-x: auto;
   }
 
   .tree-empty {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-style: italic;
     padding: 8px 0;
   }
@@ -82,7 +90,7 @@
 
   .tree-dir-row:hover,
   .tree-file-row:hover {
-    background: var(--btn-hover-bg, rgba(0, 0, 0, 0.04));
+    background: var(--btn-hover-bg);
   }
 
   .tree-toggle-btn {
@@ -101,14 +109,14 @@
   }
 
   .tree-toggle-btn:hover .tree-name {
-    color: var(--accent, #ffd55e);
+    color: var(--accent-ink);
   }
 
   .tree-chevron {
-    display: inline-block;
-    width: 10px;
-    font-size: 8px;
-    color: var(--text-muted, #888);
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    color: var(--text-muted);
     transition: transform 0.15s ease;
   }
 
@@ -117,23 +125,24 @@
   }
 
   .tree-icon {
-    font-size: 13px;
     display: inline-flex;
     align-items: center;
+    flex: none;
+    color: var(--text-secondary);
   }
 
   .tree-name {
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .tree-badge {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-size: 11px;
     margin-left: 4px;
   }
 
   .file-size {
-    color: var(--text-muted, #888);
+    color: var(--text-muted);
     font-size: 11px;
     margin-left: 8px;
   }

@@ -173,8 +173,8 @@
     justify-content: space-between;
     height: 38px;
     padding: 0 8px;
-    border: 1px solid var(--border-color, #000);
-    background: var(--bg-primary, #fff);
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
     box-sizing: border-box;
   }
 
@@ -190,9 +190,9 @@
     justify-content: center;
     height: 24px;
     padding: 0 8px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 13px;
     font-family: inherit;
     line-height: 1;
@@ -201,14 +201,14 @@
   }
 
   .tab-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .tab-btn.active {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 
   .header-action {
@@ -216,7 +216,7 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .shutdown-btn {
@@ -242,17 +242,17 @@
     width: 24px;
     height: 24px;
     padding: 0;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     cursor: pointer;
     box-sizing: border-box;
   }
 
   .header-link-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
-    color: var(--accent, #ffd55e);
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
+    color: var(--accent-ink);
   }
 
   .header-link-btn :global(svg) {
@@ -260,8 +260,8 @@
   }
 
   .header-link-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .header-link-icon {
@@ -278,9 +278,9 @@
     justify-content: center;
     height: 24px;
     padding: 0 12px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 13px;
     font-family: inherit;
     font-weight: bold;
@@ -291,13 +291,13 @@
 
   .uninstall-btn:hover,
   .patch-btn:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .uninstall-btn:active,
   .patch-btn:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 </style>

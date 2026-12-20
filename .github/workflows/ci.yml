@@ -43,10 +43,11 @@ jobs:
           npx --yes -p typescript tsc --project Minify/ui/web/tsconfig.json --noEmit
           npx --yes -p typescript tsc --project Minify/plugins/tsconfig.json --noEmit
 
+      # Warnings fail the build too: the UI is at zero, and it should stay there.
       - name: Run Svelte Check
         run: |
-          npx --yes svelte-check@3 --tsconfig Minify/ui/web/tsconfig.json
-          npx --yes svelte-check@3 --tsconfig Minify/plugins/tsconfig.json
+          npx --yes svelte-check@3 --tsconfig Minify/ui/web/tsconfig.json --threshold warning
+          npx --yes svelte-check@3 --tsconfig Minify/plugins/tsconfig.json --threshold warning
 
       - name: Run Ruff Check
         run: uv run ruff check Minify tests
@@ -54,8 +55,8 @@ jobs:
       - name: Run Pytest
         run: uv run pytest
 
-  # The Rust helper replaces the pure-Python VPK layer. Nothing in the app calls it
-  # yet, so this job only has to prove the crate builds and its tests pass.
+  # The Rust helper takes over VPK work when its binary is present, with the Python
+  # implementation kept as a fallback, so both sides are built and compared here.
   rust:
     runs-on: ${{ matrix.os }}
     # A hanging test must not hold a runner for hours.

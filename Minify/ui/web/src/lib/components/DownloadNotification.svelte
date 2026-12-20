@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { X } from "lucide-svelte";
+
   import type { DownloadItem } from "../types";
   import { t } from "../i18n";
 
@@ -22,7 +24,15 @@
       <div class="download-card {item.status}">
         <div class="download-header">
           <span class="download-title">{item.name}</span>
-          <button class="close-btn" on:click={() => onDismiss(item.id)} title={$t("button_dismiss")}>×</button>
+          <button
+            class="close-btn"
+            type="button"
+            on:click={() => onDismiss(item.id)}
+            title={$t("button_dismiss")}
+            aria-label={$t("button_dismiss")}
+          >
+            <X size={14} />
+          </button>
         </div>
 
         {#if item.status === "downloading"}
@@ -79,9 +89,9 @@
   }
 
   .download-card {
-    background: var(--modal-bg, #fff);
-    color: var(--text-primary, #000);
-    border: 1px solid var(--border-color, #000);
+    background: var(--modal-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
     padding: 8px 10px;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   }
@@ -108,33 +118,33 @@
     cursor: pointer;
     font-weight: bold;
     font-size: 14px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     line-height: 1;
     padding: 0 2px;
   }
 
   .close-btn:hover {
-    color: var(--log-error, #ff0000);
+    color: var(--log-error);
   }
 
   .download-stats {
     font-size: 11px;
     font-family: monospace;
     margin-bottom: 6px;
-    color: var(--text-secondary, #333);
+    color: var(--text-secondary);
   }
 
   .progress-bar-bg {
     height: 6px;
-    background: var(--bg-secondary, #eee);
-    border: 1px solid var(--border-color, #000);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
     width: 100%;
     overflow: hidden;
   }
 
   .progress-bar-fill {
     height: 100%;
-    background: var(--accent, #ffd55e);
+    background: var(--accent);
   }
 
   .download-status-text {
@@ -144,10 +154,10 @@
   }
 
   .download-status-text.finished {
-    color: var(--accent, #ffd55e);
+    color: var(--accent-ink);
   }
 
   .download-status-text.error {
-    color: var(--log-error, #cc0000);
+    color: var(--log-error);
   }
 </style>

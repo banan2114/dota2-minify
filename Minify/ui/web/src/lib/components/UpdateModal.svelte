@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { ArrowRight, CircleAlert, X } from "lucide-svelte";
   import type { UpdateInfo, DownloadItem } from "../types";
   import { t } from "../i18n";
 
@@ -124,7 +125,15 @@
           <span class="badge">v{updateInfo.version}</span>
         </div>
         {#if !isDownloading}
-          <button class="close-btn" on:click={handleCloseModal} title={$t("button_close")}>✕</button>
+          <button
+            class="close-btn"
+            type="button"
+            on:click={handleCloseModal}
+            title={$t("button_close")}
+            aria-label={$t("button_close")}
+          >
+            <X size={14} />
+          </button>
         {/if}
       </div>
 
@@ -138,7 +147,7 @@
             <span class="version-label">{$t("label_current_version")}</span>
             <span class="version-value">v{updateInfo.currentVersion}</span>
           </div>
-          <span class="version-arrow">➔</span>
+          <span class="version-arrow"><ArrowRight size={14} /></span>
           <div class="version-col">
             <span class="version-label">{$t("label_new_version")}</span>
             <span class="version-value new-version">v{updateInfo.version}</span>
@@ -170,7 +179,8 @@
               </div>
             {:else if downloadStatus === "error"}
               <div class="status-msg error">
-                ✕ {errorMessage}
+                <CircleAlert size={12} />
+                <span>{errorMessage}</span>
               </div>
             {/if}
           </div>
@@ -222,7 +232,7 @@
     left: 0;
     width: 100vw;
     height: 100vh;
-    background: var(--modal-backdrop, rgba(0, 0, 0, 0.5));
+    background: var(--modal-backdrop);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -233,11 +243,11 @@
     width: 480px;
     max-width: 90vw;
     max-height: 85vh;
-    background: var(--modal-bg, #fff);
-    border: 1px solid var(--modal-border, #000);
+    background: var(--modal-bg);
+    border: 1px solid var(--modal-border);
     display: flex;
     flex-direction: column;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
   }
 
   .modal-header {
@@ -245,8 +255,8 @@
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    border-bottom: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-bottom: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .header-title-group {
@@ -264,15 +274,15 @@
   .badge {
     font-size: 11px;
     padding: 2px 6px;
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
+    background: var(--accent);
+    color: var(--accent-text);
     font-weight: bold;
   }
 
   .close-btn {
     border: none;
     background: transparent;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     font-size: 14px;
     font-weight: bold;
     cursor: pointer;
@@ -289,7 +299,7 @@
 
   .modal-text {
     font-size: 13px;
-    color: var(--text-primary, #000);
+    color: var(--text-primary);
     line-height: 1.4;
   }
 
@@ -299,8 +309,8 @@
     justify-content: center;
     gap: 16px;
     padding: 10px 14px;
-    background: var(--bg-secondary, #f8f9fa);
-    border: 1px solid var(--border-color, #eee);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
   }
 
   .version-col {
@@ -313,7 +323,7 @@
   .version-label {
     font-size: 11px;
     text-transform: uppercase;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
   }
 
   .version-value {
@@ -323,12 +333,12 @@
   }
 
   .new-version {
-    color: var(--accent, #ffd55e);
+    color: var(--accent);
   }
 
   .version-arrow {
-    font-size: 14px;
-    color: var(--text-secondary, #666);
+    display: inline-flex;
+    color: var(--text-secondary);
   }
 
   .changelog-container {
@@ -341,7 +351,7 @@
     font-size: 11px;
     font-weight: bold;
     text-transform: uppercase;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
   }
 
   .changelog-box {
@@ -352,9 +362,9 @@
     line-height: 1.4;
     white-space: pre-wrap;
     word-break: break-word;
-    background: var(--bg-primary, #fff);
-    border: 1px solid var(--border-color, #eee);
-    color: var(--text-primary, #000);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
   }
 
   .download-section {
@@ -362,8 +372,8 @@
     flex-direction: column;
     gap: 8px;
     padding: 12px;
-    background: var(--bg-secondary, #f8f9fa);
-    border: 1px solid var(--border-color, #eee);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
   }
 
   .download-info {
@@ -377,20 +387,20 @@
   .download-numbers {
     font-family: monospace;
     font-size: 11px;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
   }
 
   .progress-bar-bg {
     height: 8px;
-    background: var(--bg-primary, #fff);
-    border: 1px solid var(--border-color, #000);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
     width: 100%;
     overflow: hidden;
   }
 
   .progress-bar-fill {
     height: 100%;
-    background: var(--accent, #ffd55e);
+    background: var(--accent);
     transition: width 0.1s linear;
   }
 
@@ -402,16 +412,19 @@
 
   .status-msg-running {
     font-size: 11px;
-    color: var(--text-secondary, #666);
+    color: var(--text-secondary);
     font-style: italic;
   }
 
   .status-msg.finished {
-    color: var(--accent, #ffd55e);
+    color: var(--accent);
   }
 
   .status-msg.error {
-    color: var(--log-error, #cc0000);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--log-error);
   }
 
   .modal-footer {
@@ -420,8 +433,8 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #000);
-    background: var(--modal-bg, #fff);
+    border-top: 1px solid var(--border-color);
+    background: var(--modal-bg);
   }
 
   .action-controls {
@@ -436,9 +449,9 @@
     justify-content: center;
     height: 26px;
     padding: 0 14px;
-    border: 1px solid var(--btn-border, #000);
-    background: var(--btn-bg, #fff);
-    color: var(--btn-text, #000);
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    color: var(--btn-text);
     font-size: 12px;
     font-weight: bold;
     cursor: pointer;
@@ -450,18 +463,18 @@
   }
 
   .btn-cancel:hover {
-    background: var(--btn-hover-bg, #f0f0f0);
-    border-color: var(--btn-hover-border, var(--border-color, #000));
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
   }
 
   .btn-cancel:active {
-    background: var(--btn-active-bg, #000);
-    color: var(--btn-active-text, #fff);
+    background: var(--btn-active-bg);
+    color: var(--btn-active-text);
   }
 
   .btn-yes {
-    background: var(--accent, #ffd55e);
-    color: var(--accent-text, #000);
-    border-color: var(--accent, #ffd55e);
+    background: var(--accent);
+    color: var(--accent-text);
+    border-color: var(--accent);
   }
 </style>
