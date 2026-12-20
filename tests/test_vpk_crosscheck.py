@@ -15,13 +15,17 @@ import vpk
 
 BINARY = os.environ.get("MINIFY_VPK_BIN", "")
 
+# A missing binary is only tolerated when nobody asked for the cross-check: with the
+# variable set, a wrong path has to fail instead of quietly skipping every test.
 pytestmark = pytest.mark.skipif(
-    not BINARY or not Path(BINARY).exists(),
+    not BINARY,
     reason="set MINIFY_VPK_BIN to a built minify-vpk binary",
 )
 
 
 def _run(*args):
+    binary = Path(BINARY)
+    assert binary.is_file(), f"no minify-vpk binary at {binary}"
     return subprocess.run([BINARY, *args], capture_output=True, text=True, check=False)
 
 
