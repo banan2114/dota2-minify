@@ -1,5 +1,7 @@
 """Tests for the patch timing collector that decides what is worth moving to Rust."""
 
+import time
+
 from core import timing
 
 
@@ -81,3 +83,53 @@ def test_an_empty_window_writes_nothing(tmp_path):
 
     assert timing.write_report(str(log_path)) == []
     assert not log_path.exists()
+
+
+def test_a_breakdown_is_not_counted_twice():
+    """The Rust helper runs inside "vpk pack": its time must not be added again."""
+    timing.reset()
+    timing.record("vpk pack", 2.5)
+    timing.record("rust helper", 2.0, parent="vpk pack")
+
+    report = timing.as_report()
+
+    assert report[0].startswith("vpk pack: 2.5s")
+    assert report[1].startswith("  -> rust helper: 2.0s (80% of vpk pack, 1x)")
+    total = [line for line in report if line.startswith("total measured:")]
+    assert total and total[0].startswith("total measured: 2.5s")
+
+
+def test_a_breakdown_without_its_parent_is_still_reported():
+    timing.reset()
+    timing.record("rust helper", 1.5, parent="vpk extract")
+
+    report = timing.as_report()
+
+    assert report[0].startswith("rust helper: 1.5s (100%, 1x)")
+    assert not any(line.startswith("  ->") for line in report)
+
+
+def test_the_report_names_the_time_it_did_not_measure():
+    timing.reset()
+    timing.record("vpk pack", 1.0)
+    timing._started = time.perf_counter() - 4.0
+
+    report = timing.as_report()
+
+    assert any(line.startswith("not measured: 3.0s (75%)") for line in report)
+
+
+def test_a_phase_inside_a_phase_is_a_breakdown_of_it():
+    """Plugin hooks run inside the patch, so their time belongs under the hook phase."""
+    timing.reset()
+    with timing.phase("plugins pre-build"):
+        with timing.phase("vpk dump"):
+            pass
+        timing.record("vpk open", 1.0)
+
+    report = timing.as_report()
+
+    assert report[0].startswith("plugins pre-build: ")
+    assert any(line.startswith("  -> vpk dump:") for line in report)
+    assert any(line.startswith("  -> vpk open: 1.0s") for line in report)
+    assert not any(line.startswith("vpk dump:") for line in report)

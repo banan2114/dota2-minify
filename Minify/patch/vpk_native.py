@@ -13,8 +13,10 @@ from core import base, log, timing
 
 HELPER_NAME = "minify-vpk.exe" if os.name == "nt" else "minify-vpk"
 HELPER_TIMEOUT = 1800
-EXTRACT_TIMING = "vpk extract (rust)"
-PACK_TIMING = "vpk pack (rust)"
+EXTRACT_TIMING = "rust helper"
+PACK_TIMING = "rust helper"
+EXTRACT_PARENT = "vpk extract"
+PACK_PARENT = "vpk pack"
 
 
 def binary_path():
@@ -59,7 +61,7 @@ def extract(pak_path, target_dir, paths):
     started = time.perf_counter()
     if _run(*args) is None:
         return False
-    timing.record(EXTRACT_TIMING, time.perf_counter() - started)
+    timing.record(EXTRACT_TIMING, time.perf_counter() - started, parent=EXTRACT_PARENT)
     return True
 
 
@@ -71,5 +73,5 @@ def pack(source_dir, output_vpk_dir_path, chunk_size):
     started = time.perf_counter()
     if _run(*args) is None:
         return False
-    timing.record(PACK_TIMING, time.perf_counter() - started)
+    timing.record(PACK_TIMING, time.perf_counter() - started, parent=PACK_PARENT)
     return True
