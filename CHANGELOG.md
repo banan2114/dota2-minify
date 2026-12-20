@@ -5,7 +5,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
-## [Unreleased]
+## [3.2.0] - 2026-12-20
 
 ### Added
 
