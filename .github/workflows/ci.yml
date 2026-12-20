@@ -189,8 +189,17 @@ jobs:
           "stub" | Set-Content "scripts/dist/Minify/mods/Random Tweaks/styling.css"
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           Push-Location scripts
-          & $iscc installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & $iscc portable.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The compiler only runs on Windows and its log is not readable from the job
+          # summary, so its complaints are turned into annotations: "error on line N" is
+          # the only thing that says what to fix.
+          foreach ($script in @("installer.iss", "portable.iss")) {
+            $output = & $iscc $script 2>&1
+            $code = $LASTEXITCODE
+            $output | ForEach-Object { Write-Output $_ }
+            if ($code -ne 0) {
+              $output | Select-String -Pattern "rror|arning" | Select-Object -First 20 |
+                ForEach-Object { Write-Output ("::error title=iscc " + $script + "::" + $_.Line) }
+              exit $code
+            }
+          }
           Pop-Location
