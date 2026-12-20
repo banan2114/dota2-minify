@@ -41,7 +41,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         return
 
     if not conditions.check_binaries():
-        conditions.resolve_dependencies()
+        with timing.phase("dependencies"):
+            conditions.resolve_dependencies()
         if not conditions.check_binaries():
             output.add_text("&failure_terminal", msg_type="error")
             return
@@ -180,6 +181,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         game_contents_file_init = False
         for folder in mod_list:
             cancel.checkpoint()
+            mod_started = time.perf_counter()
             mod_path = os.path.join(base.mods_dir, folder)
             mod_cfg = manifest_utils.get_mod(mod_path)
             always = mod_cfg.get("always", False)
@@ -285,6 +287,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     compiled = path.replace(".xml", ".vxml_c")
                     dota_extracts.append(compiled)
 
+            timing.record("mods", time.perf_counter() - mod_started)
+
         if conditions.workshop_installed:
             core_extracts = list(set(core_extracts))
             dota_extracts = list(set(dota_extracts))
@@ -294,7 +298,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             cancel.checkpoint()
             output.add_text("&decompiling_terminal")
 
-            with open(base.log_s2v, "wb") as file:
+            with timing.phase("decompile"), open(base.log_s2v, "wb") as file:
                 for pak_path, extracts in (
                     (constants.dota_core_pak_path, core_extracts),
                     (constants.dota_game_pak_path, dota_extracts),
@@ -337,11 +341,12 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
             parallel.run_parallel(styling.apply_styles_to_file, styles_by_file.items(), "Styling")
 
-            shutil.copytree(
-                base.build_dir,
-                constants.minify_dota_compile_input_path,
-                dirs_exist_ok=True,
-            )
+            with timing.phase("stage compile input"):
+                shutil.copytree(
+                    base.build_dir,
+                    constants.minify_dota_compile_input_path,
+                    dirs_exist_ok=True,
+                )
 
             with timing.phase("resourcecompiler"):
                 helper.compile()
