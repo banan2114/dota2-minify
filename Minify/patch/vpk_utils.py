@@ -4,10 +4,9 @@ import os
 import shutil
 import struct
 import threading
-from concurrent.futures import ThreadPoolExecutor
 
 import vpk
-from core import base, config, constants, fs, log, output, timing, utils
+from core import base, config, constants, fs, log, output, parallel, timing, utils
 
 from patch import vpk_native
 
@@ -208,8 +207,7 @@ def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
             else:
                 log.write_warning(f"File not found in VPK: {path}")
 
-    with ThreadPoolExecutor() as executor:
-        executor.map(extract_file, paths)
+    parallel.run_parallel(extract_file, paths, "Extraction")
 
 
 @timing.timed("vpk dump")

@@ -48,7 +48,7 @@ def emit_download_progress(
             pass
 
 
-def add_text(text_or_id, *args, msg_type: str | None = None, indent: bool = False, **kwargs):
+def add_text(text_or_id, *args, msg_type: str | None = None, indent: bool = False):
     from core import localization
 
     text = text_or_id
@@ -75,8 +75,13 @@ def add_text(text_or_id, *args, msg_type: str | None = None, indent: bool = Fals
     except UnicodeEncodeError:
         print(f"{prefix}{text.encode('ascii', 'replace').decode('ascii')}{RESET}")
 
+    # A listener is a window or a plugin: it must not be able to stop the run halfway
+    # through a step by raising, the same way `emit_download_progress` treats its own.
     for listener in list(_listeners):
-        listener(text, msg_type)
+        try:
+            listener(text, msg_type)
+        except Exception:
+            pass
 
     return None
 

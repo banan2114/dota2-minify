@@ -4,7 +4,6 @@ import os
 import shutil
 import subprocess
 import time
-from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
 import jsonc
@@ -15,7 +14,7 @@ import vpk
 
 import conditions
 import helper
-from core import base, cancel, config, constants, fs, log, mods_shared, output, registry, steam, timing, utils
+from core import base, cancel, config, constants, fs, log, mods_shared, output, parallel, registry, steam, timing, utils
 
 from patch import (
     blacklist,
@@ -320,9 +319,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     file.write(res.stdout)
                     validators.source2viewer(res.returncode, res.stdout)
 
-            with ThreadPoolExecutor() as executor:
-                xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
-                executor.map(lambda p: xml_utils.apply_modifications(*p), xml_mod_args)
+            xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
+            parallel.run_parallel(lambda args: xml_utils.apply_modifications(*args), xml_mod_args, "XML changes")
             helper.bulk_exec_script("after_decompile", mods=script_mods)
             # ---------------------------------- STEP 3 ---------------------------------- #
             # ---------------------------- CSS resourcecompile --------------------------- #
@@ -337,8 +335,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     styles_by_file[css_file_path] = []
                 styles_by_file[css_file_path].append(style)
 
-            with ThreadPoolExecutor() as executor:
-                executor.map(styling.apply_styles_to_file, styles_by_file.items())
+            parallel.run_parallel(styling.apply_styles_to_file, styles_by_file.items(), "Styling")
 
             shutil.copytree(
                 base.build_dir,
@@ -353,8 +350,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         cancel.checkpoint()
         if replacer_source_extracts:
             vpk_utils.extract(dota_pak_contents, replacer_source_extracts, base.replace_dir)
-            with ThreadPoolExecutor() as executor:
-                executor.map(replacer.process_replacer, replacer_targets)
+            parallel.run_parallel(replacer.process_replacer, replacer_targets, "Replacing")
 
         # ---------------------------------- STEP 4 ---------------------------------- #
         # ------------------------ Run Plugin Override Hooks ------------------------- #

@@ -52,13 +52,8 @@ def _load_dict(locales_dir: str, lang: str = "en") -> dict:
 
 
 def _merge_plugin_localizations(target_dict: dict, lang: str = "en"):
-    plugins_dir = getattr(base, "plugins_dir", None)
-    if not plugins_dir or not os.path.isdir(plugins_dir):
-        return
-    for plugin_folder in sorted(os.listdir(plugins_dir)):
-        p_locales = os.path.join(plugins_dir, plugin_folder, "locales")
-        if os.path.isdir(p_locales):
-            target_dict.update(_load_dict(p_locales, lang))
+    for locales_dir in _plugin_locale_dirs():
+        target_dict.update(_load_dict(locales_dir, lang))
 
 
 def load_headless():
@@ -69,25 +64,33 @@ def load_headless():
     _merge_plugin_localizations(localization_dict, locale)
 
 
-def get_available() -> list[str]:
-    global localizations
-    langs = set()
-    if getattr(base, "locales_dir", None) and os.path.isdir(base.locales_dir):
-        for fname in os.listdir(base.locales_dir):
-            if fname.endswith(".json"):
-                langs.add(fname[:-5].lower())
+def _languages_in(locales_dir: str) -> set[str]:
+    """Language codes found in one `locales` folder, taken from the file names."""
+    if not locales_dir or not os.path.isdir(locales_dir):
+        return set()
+    return {name[:-5].lower() for name in os.listdir(locales_dir) if name.endswith(".json") and len(name) > 5}
 
+
+def _plugin_locale_dirs() -> list[str]:
     plugins_dir = getattr(base, "plugins_dir", None)
-    if plugins_dir and os.path.isdir(plugins_dir):
-        for plugin_folder in sorted(os.listdir(plugins_dir)):
-            p_loc = os.path.join(plugins_dir, plugin_folder, "locales")
-            if os.path.isdir(p_loc):
-                for fname in os.listdir(p_loc):
-                    if fname.endswith(".json"):
-                        langs.add(fname[:-5].lower())
+    if not plugins_dir or not os.path.isdir(plugins_dir):
+        return []
+    return [
+        os.path.join(plugins_dir, plugin, "locales")
+        for plugin in sorted(os.listdir(plugins_dir))
+        if os.path.isdir(os.path.join(plugins_dir, plugin, "locales"))
+    ]
 
-    sorted_langs = sorted(l for l in langs if l != "en")
-    localizations = ["en"] + sorted_langs if "en" in langs else sorted_langs
+
+def get_available() -> list[str]:
+    """Every language the interface can show, English first, then the rest by code."""
+    global localizations
+    langs = _languages_in(getattr(base, "locales_dir", ""))
+    for locales_dir in _plugin_locale_dirs():
+        langs |= _languages_in(locales_dir)
+
+    rest = sorted(lang for lang in langs if lang != "en")
+    localizations = ["en", *rest] if "en" in langs else rest
     return localizations
 
 
@@ -107,8 +110,7 @@ def get_for_plugin(plugin_id: str, lang: str = "en") -> dict:
     plugins_dir = getattr(base, "plugins_dir", None)
     if not plugins_dir:
         return {}
-    p_locales = os.path.join(plugins_dir, plugin_id, "locales")
-    return _load_dict(p_locales, (lang or "en").lower())
+    return _load_dict(os.path.join(plugins_dir, plugin_id, "locales"), (lang or "en").lower())
 
 
 def parse_notes_for_locale(notes_text: str, lang: str = "en") -> str:
