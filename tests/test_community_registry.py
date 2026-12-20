@@ -215,7 +215,7 @@ def test_update_replaces_package_and_refreshes_tracked_files(
     monkeypatch.setattr(community_api.fs, "download_file", download)
     item_id = community_api._item_key(item["type"], item["name"])
     community_api._install_package(item, {"tag": "v1", "asset_url": "https://example.test/v1.zip"}, None)
-    monkeypatch.setattr(community_api, "_get_registry", lambda: [dict(item, versions=[base.VERSION])])
+    monkeypatch.setattr(community_api, "_get_registry", lambda: [dict(item, versions=[base.COMPAT_VERSION])])
     monkeypatch.setattr(
         community_api,
         "_latest_release",
@@ -257,7 +257,7 @@ def test_plugin_id_resolves_from_registry_name_folder(tmp_path, monkeypatch):
 
 
 def test_catalogue_keeps_incompatible_installs_visible(monkeypatch):
-    monkeypatch.setattr(base, "VERSION", "2rc6")
+    monkeypatch.setattr(base, "COMPAT_VERSION", "2rc6")
     monkeypatch.setattr(
         community_api,
         "_get_registry",
@@ -325,7 +325,7 @@ def test_item_details_filters_notes_by_locale(monkeypatch, locale, expected):
 
 
 def test_latest_release_selects_newest_release_compatible_with_minify(monkeypatch):
-    monkeypatch.setattr(base, "VERSION", "2rc6")
+    monkeypatch.setattr(base, "COMPAT_VERSION", "2rc6")
 
     item = {
         "repo": "https://github.com/test/theme",
@@ -349,7 +349,7 @@ def test_latest_release_uses_registry_latest_asset_without_api(monkeypatch):
 
 
 def test_latest_release_includes_sha512_for_selected_tag(monkeypatch):
-    monkeypatch.setattr(base, "VERSION", "2rc6")
+    monkeypatch.setattr(base, "COMPAT_VERSION", "2rc6")
     checksum = "a" * 128
     item = {
         "asset-url": "https://github.com/test/theme/releases/download/{tag}/theme.zip",

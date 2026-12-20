@@ -1,10 +1,41 @@
-# Unofficial fork
+# Minify — builds from the `banan2114` line
 
-This repository is an unofficial fork of [Egezenn/dota2-minify](https://github.com/Egezenn/dota2-minify). The original code, the mods and the documentation are his work; this fork only carries fixes on top of it, published as is.
+These are builds of [Dota2 Minify](https://github.com/Egezenn/dota2-minify) published from
+this repository, with a version line of their own (`3.x`). The original application, the
+mods, the wiki and the artwork are the work of [Egezenn](https://github.com/Egezenn); this
+line carries fixes and speed work on top of it and is released under the same licence
+(GPL-3.0-or-later).
 
-What is different here: releases come from this repository only, the updater downloads from here and checks the checksum of what it gets, and updating or uninstalling no longer throws away your mods, config and downloaded tools.
+**What these builds change**
 
-If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues) instead of the original project. The original author is not involved in this fork; if you want to support him, his links are in the badges below.
+- **Your data survives updates.** Updating, reinstalling and uninstalling keep `mods/`, your
+  `config/` and the tools the app downloads. The uninstaller honours "keep my data".
+- **Updates are verifiable.** They come from this repository only, the SHA-256 GitHub reports
+  for the asset is checked before the installer runs, and the install happens in place.
+- **You can stop a patch.** The run stops between steps, kills the helper and leaves the game
+  files untouched.
+- **Faster patching.** A Rust helper does the VPK work (with the Python code as a fallback),
+  and the base pak lookups are cached per Dota version instead of re-searched on every run.
+- **The built pak is checked** before the game sees it: missing files, wrong sizes or
+  leftover temporary files are reported instead of shipping a broken addon.
+- **Complete translations** for Russian, Ukrainian, Spanish and Turkish, guarded by a test.
+
+**Versioning**
+
+`3.x` is this line's own number, not upstream's. Community mods declare which Minify version
+they support using the upstream numbering, so the compatibility check keeps using that
+(`COMPAT_VERSION = 2.0.2`) — see [docs/upstream.md](docs/upstream.md) and
+[CHANGELOG.md](CHANGELOG.md).
+
+**Updates**
+
+The app checks this repository on launch and offers the new build itself; portable copies and
+other platforms get a link to the [releases page](https://github.com/banan2114/dota2-minify/releases/latest)
+instead, because there is nothing to install over.
+
+If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues)
+rather than upstream — the original author is not involved in this line. If you want to
+support him, his links are in the badges below.
 
 ---
 

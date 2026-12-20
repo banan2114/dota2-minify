@@ -5,15 +5,23 @@ import os
 import platform
 import sys
 
-# Upstream release this fork is based on. Keep it in sync with upstream: community mods are
-# matched against this exact string, so it must not carry a suffix.
-VERSION = "2.0.2"
-# Fork build marker. Bumped with every fork release; the updater compares this against the
-# release tag, which is how a fork build offers its own updates without pretending to be
-# upstream. Leave empty for a pristine upstream build.
-BUILD_TAG = "patched.11"
+# Our own version line: what the application calls itself, what release tags carry and
+# what the updater compares. It moves independently of upstream.
+VERSION = "3.0.0"
+# Community mods declare the Minify version they support, which is upstream's numbering.
+# The compatibility check therefore keeps using that string, not ours - otherwise every
+# community mod would look incompatible the moment our own line moves.
+COMPAT_VERSION = "2.0.2"
+# The upstream release this line derives from. Shown in the about dialog and the README.
+UPSTREAM_VERSION = COMPAT_VERSION
+# Release channel marker: `-rc.N` or `-beta.N` for a candidate, empty for a stable build.
+# A tag with a marker is published as a pre-release on GitHub.
+BUILD_TAG = ""
 DISPLAY_VERSION = f"{VERSION}-{BUILD_TAG}" if BUILD_TAG else VERSION
-TITLE = f"Minify {DISPLAY_VERSION}"
+# Display name. Paths, the game addon folder and `%LOCALAPPDATA%\Minify` keep the old name
+# on purpose: renaming them would move every user's mods and settings.
+APP_NAME = "Minify"
+TITLE = f"{APP_NAME} {DISPLAY_VERSION}"
 
 OS = platform.system()
 MACHINE = platform.machine().lower()

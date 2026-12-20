@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to these builds. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) on its own
+line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
+that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
+
+## [3.0.0] - 2026-12-20
+
+The first release of this line. Everything below sits on top of upstream Minify 2.0.2 and
+is published from this repository only.
+
+### Added
+
+- Patch run can be stopped: the pipeline checks between steps, kills the running helper and
+  leaves the game files untouched. Cancelling twice in a row is safe.
+- The built pak is checked before the game sees it: every staged file has to be present with
+  the size the archive promises, no temporary leftovers, and the pak has to carry its Minify
+  markers. A broken archive is removed and the run stops; an archive that cannot be inspected
+  is reported and kept.
+- Rust helper (`rust/minify-vpk`) for VPK extraction and packing, with the Python
+  implementation as an automatic fallback. CI cross-checks both against each other.
+- Stage timings for the whole patch pipeline (`logs/timings.log`): dependencies, mods,
+  decompilation, resource compilation, packing, plugin hooks, self-check — plus the part of
+  the run that was *not* measured, so the report adds up to the wall clock.
+- Blacklist lookups over the base pak are cached per Dota version
+  (`cache/pak_lookups.json`): one shipped mod alone carries 134 directory rules, each of
+  which used to spawn its own `ripgrep`.
+- Translations for Russian, Ukrainian, Spanish and Turkish are complete, and a test fails if
+  any locale drifts away from the English key set.
+- A warning when a mod would conflict with another enabled mod, before patching starts.
+- An explicit message when a patch could not be applied, instead of a silent no-op.
+
+### Changed
+
+- Updating and uninstalling keep `mods/`, `config/` and downloaded tools. Uninstall honours
+  the "keep my data" answer.
+- Updates download from this repository, verify the SHA-256 GitHub reports for the asset and
+  install in place.
+- The web interface uses a single set of design tokens (`app.css`), lucide icons only and a
+  test that guards the invariants.
+- Config, state and download writes go through an atomic replace, so a crash cannot leave a
+  half-written file behind.
+
+### Fixed
+
+- A module import could open the "where is Steam?" dialog and block forever — it broke
+  headless use and stalled the frozen build in PyInstaller's dependency scan.
+- Reading a large pak no longer opens one file handle per entry, which ran Windows out of
+  descriptors.
+- Version comparison understood `2.0.2-patched.10` as older than `2.0.2-patched.9`.
+- The Windows release build is split into time-boxed stages, so a stall fails in minutes and
+  names the stage instead of occupying a runner for an hour.
+- A tag that disagrees with `VERSION`/`BUILD_TAG` in `Minify/core/base.py` is rejected before
+  anything is built.
