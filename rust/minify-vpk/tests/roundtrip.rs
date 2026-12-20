@@ -143,7 +143,10 @@ fn hash_blocks_cross_file_boundaries() {
     let bytes = fs::read(&embedded).unwrap();
     assert_eq!(u32::from_le_bytes(bytes[16..20].try_into().unwrap()), 0);
     let mut read = Vec::new();
-    Pak::open(&embedded).unwrap().read_entry("a", &mut read).unwrap();
+    Pak::open(&embedded)
+        .unwrap()
+        .read_entry("a", &mut read)
+        .unwrap();
     assert_eq!(read, data);
     let external = tmp.0.join("external_dir.vpk");
     builder.write(&external, Some(2_000_000)).unwrap();
