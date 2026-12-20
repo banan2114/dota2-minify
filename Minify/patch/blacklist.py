@@ -1,9 +1,8 @@
 import os
 import shutil
-import subprocess
 
 from core import base, constants, fs, log, parallel, utils
-from patch import manifest_utils
+from patch import manifest_utils, pak_cache
 
 
 def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_settings=None):
@@ -71,25 +70,7 @@ def process_dir(index, line, folder):
     line = line + "/" if line.startswith(">>") else line
     line = line[2:] if line.startswith(">>") else line
 
-    command = [
-        constants.rg_exec_path,
-        "--no-filename",
-        "--no-line-number",
-        "--color=never",
-    ]
-
-    if base.is_win:
-        command.append("--crlf")
-
-    command += [line, base.gamepakcontents_file_dir]
-
-    lines = subprocess.run(
-        command,
-        capture_output=True,
-        text=True,
-        creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
-    )
-    data = lines.stdout.splitlines()
+    data = pak_cache.lookup(line)
 
     if not data:
         log.write_warning(
