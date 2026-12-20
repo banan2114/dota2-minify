@@ -81,6 +81,19 @@ def result_of(log_file: str) -> Path:
     return Path(log_file).with_suffix(".result")
 
 
+def state(stage) -> str:
+    """Everything a failing detached run should say about itself."""
+    logs = stage["logs"]
+    script = logs.parent / "minify-update.cmd"
+    return " | ".join(
+        [
+            f"script_exists={script.exists()} size={script.stat().st_size if script.exists() else 0}",
+            f"logs={sorted(os.listdir(logs)) if logs.exists() else 'NO LOGS DIR'}",
+            f"dir={sorted(os.listdir(stage['dir']))}",
+        ]
+    )
+
+
 @WINDOWS_ONLY
 def test_the_setup_does_not_start_while_the_app_is_still_running(stage):
     """The bug this replaces: the setup was started over a live copy of the app."""
@@ -92,7 +105,7 @@ def test_the_setup_does_not_start_while_the_app_is_still_running(stage):
         assert running.poll() is None, "the decoy was supposed to still be running"
         assert not (stage["dir"] / "installed.txt").exists(), "the setup ran over a live copy of the app"
 
-        assert wait_for(result_of(log_file)), "the setup never recorded anything"
+        assert wait_for(result_of(log_file)), f"the setup never recorded anything: {state(stage)}"
     finally:
         running.wait(timeout=60)
 
@@ -107,7 +120,7 @@ def test_a_missing_installer_is_recorded_and_the_window_still_comes_back(stage):
 
     log_file = hand_over(stage)
 
-    assert wait_for(result_of(log_file)), "nothing was recorded for a setup that could not run"
+    assert wait_for(result_of(log_file)), f"nothing was recorded for a setup that could not run: {state(stage)}"
     assert update.setup_exit_code(log_file) == "missing"
     assert wait_for(stage["dir"] / "relaunched.txt"), "a failed update must not leave the user without a window"
 
@@ -119,7 +132,7 @@ def test_a_failing_setup_keeps_its_exit_code(stage):
     log_file = hand_over(stage)
 
     assert wait_for(result_of(log_file))
-    assert update.setup_exit_code(log_file) == 5
+    assert update.setup_exit_code(log_file) == 5, state(stage)
     # And that number is what the window shows afterwards.
     failure = update.update_failure(
         {"pending_update": {"version": "9.9.9", "log": log_file}}, "3.3.0", str(stage["logs"])
@@ -137,7 +150,7 @@ def test_the_retry_runs_a_visible_setup(stage):
     log_file = hand_over(stage, visible=True)
 
     assert wait_for(result_of(log_file))
-    assert update.setup_exit_code(log_file) == 0
+    assert update.setup_exit_code(log_file) == 0, state(stage)
 
 
 @WINDOWS_ONLY

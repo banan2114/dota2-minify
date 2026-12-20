@@ -141,10 +141,17 @@ def launch_restart(
     environment[_ENV_DIR] = install_dir or os.path.dirname(app_exe)
 
     command = [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", script_path]
+    # Valid handles on NUL, not the ones this process happens to own: a detached `cmd`
+    # with a console it does not have and handles borrowed from a parent that is about to
+    # exit is a process that can fail before its first line, and there is nobody to see it.
+    devnull = subprocess.DEVNULL
     subprocess.Popen(
         command,
         env=environment,
         close_fds=True,
+        stdin=devnull,
+        stdout=devnull,
+        stderr=devnull,
         creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
     )
     return log_file
