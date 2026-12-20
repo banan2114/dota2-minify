@@ -98,9 +98,8 @@ jobs:
             tail -3 cargo-test.log
             exit 0
           fi
-          tail -c 3000 cargo-test.log | tr '\n' ' ' | while IFS= read -r line; do
-            echo "::error title=cargo-test::${line}"
-          done
+          message=$(tail -c 3000 cargo-test.log | tr '\n' ' ')
+          echo "::error title=cargo-test::${message}"
           exit 1
 
       - name: Build the helper binary
