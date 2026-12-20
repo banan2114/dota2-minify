@@ -81,6 +81,9 @@ fn run() -> Result<()> {
             out.flush()?;
         }
         ["extract", path, dir] => { Pak::extract_all(path, dir, |_| true)?; }
+        ["extract", path, dir, "--force"] => {
+            Pak::extract_all_with_force(path, dir, |_| true, true)?;
+        }
         ["create", dir, path] | ["create", dir, path, "--chunk-size", _] => {
             let chunk = if args.len() == 5 {
                 Some(args[4].parse::<u64>().map_err(|_| invalid("invalid chunk size"))?)
@@ -90,7 +93,7 @@ fn run() -> Result<()> {
             collect(&mut builder, root, root)?;
             builder.write(path, chunk)?;
         }
-        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> | create <dir> <out.vpk> [--chunk-size <bytes>]")),
+        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--force] | create <dir> <out.vpk> [--chunk-size <bytes>]")),
     }
     Ok(())
 }

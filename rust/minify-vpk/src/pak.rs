@@ -3,10 +3,14 @@ use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::md5::{self, Md5};
 
 const MAGIC: u32 = 0x55aa1234;
 const DIR: u16 = 0x7fff;
 const BUFFER: usize = 64 * 1024;
+static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug)]
 pub enum Error {
@@ -217,6 +221,35 @@ impl Pak {
         self.entries.iter()
     }
 
+    /// Verify the three v2 self hashes. Does not verify per-chunk hashes or signatures.
+    pub fn verify_self_hashes(&self) -> Result<()> {
+        let mut file = File::open(&self.path)?;
+        if u32le(&mut file)? != MAGIC || u32le(&mut file)? != 2 {
+            return Err(invalid("self hashes require a v2 archive"));
+        }
+        let tree_size = u64::from(u32le(&mut file)?);
+        let data_size = u64::from(u32le(&mut file)?);
+        let chunk_size = u64::from(u32le(&mut file)?);
+        if u32le(&mut file)? != 48 {
+            return Err(invalid("self hash section must be 48 bytes"));
+        }
+        let signature_size = u64::from(u32le(&mut file)?);
+        let self_start = 28 + tree_size + data_size + chunk_size;
+        if self_start + 48 + signature_size > file.metadata()?.len() {
+            return Err(invalid("truncated sections"));
+        }
+        let tree_hash = hash_range(&mut file, 28, tree_size)?;
+        let chunk_hash = hash_range(&mut file, 28 + tree_size + data_size, chunk_size)?;
+        let whole_hash = hash_range(&mut file, 0, self_start + 32)?;
+        file.seek(SeekFrom::Start(self_start))?;
+        let mut stored = [0; 48];
+        file.read_exact(&mut stored)?;
+        if stored[..16] != tree_hash || stored[16..32] != chunk_hash || stored[32..] != whole_hash {
+            return Err(invalid("self hash mismatch"));
+        }
+        Ok(())
+    }
+
     pub fn read_entry(&self, path: &str, writer: &mut impl Write) -> Result<()> {
         let entry = self
             .entries
@@ -252,11 +285,21 @@ impl Pak {
         Ok(())
     }
 
-    /// Extract selected entries into a directory. Existing files are never overwritten.
+    /// Extract selected entries, skipping existing regular files.
     pub fn extract_all(
         path: impl AsRef<Path>,
         target: impl AsRef<Path>,
         filter: impl Fn(&str) -> bool,
+    ) -> Result<usize> {
+        Self::extract_all_with_force(path, target, filter, false)
+    }
+
+    /// When force is true, replace existing regular files after validating the new contents.
+    pub fn extract_all_with_force(
+        path: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        filter: impl Fn(&str) -> bool,
+        force: bool,
     ) -> Result<usize> {
         let pak = Self::open(path)?;
         // Validate the entire tree before creating anything.
@@ -286,19 +329,95 @@ impl Pak {
                     }
                 }
             }
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&dest)?;
-            let result = pak.copy_entry(entry, &mut file);
+            let exists = match fs::symlink_metadata(&dest) {
+                Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+                    return Err(invalid("unsafe extraction destination"));
+                }
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+                Err(e) => return Err(e.into()),
+            };
+            if exists && !force {
+                continue;
+            }
+            // Rename a verified temporary file over the destination. This also avoids
+            // modifying other paths that may be hard links to the existing file.
+            let (output, mut file) = if exists {
+                temporary_file(
+                    &root,
+                    dest.parent()
+                        .ok_or_else(|| invalid("invalid destination"))?,
+                )?
+            } else {
+                let file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&dest)?;
+                (dest.clone(), file)
+            };
+            let result = pak.copy_entry(entry, &mut file).and_then(|()| {
+                file.flush()?;
+                Ok(())
+            });
             drop(file);
             if let Err(e) = result {
-                let _ = fs::remove_file(&dest);
+                let _ = fs::remove_file(&output);
                 return Err(e);
+            }
+            if exists {
+                if let Err(e) = fs::rename(&output, &dest) {
+                    let _ = fs::remove_file(&output);
+                    return Err(e.into());
+                }
             }
             count += 1;
         }
         Ok(count)
+    }
+}
+
+fn temporary_file(root: &Path, parent: &Path) -> Result<(PathBuf, File)> {
+    if !parent.starts_with(root) {
+        return Err(invalid("unsafe extraction directory"));
+    }
+    loop {
+        let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+        let path = parent.join(format!(".minify-vpk-{}-{id}.tmp", std::process::id()));
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(file) => return Ok((path, file)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+fn hash_range(file: &mut File, start: u64, mut size: u64) -> Result<[u8; 16]> {
+    file.seek(SeekFrom::Start(start))?;
+    let mut hash = Md5::new();
+    let mut buf = [0; BUFFER];
+    while size > 0 {
+        let n = size.min(BUFFER as u64) as usize;
+        file.read_exact(&mut buf[..n])?;
+        hash.update(&buf[..n]);
+        size -= n as u64;
+    }
+    Ok(hash.finish())
+}
+
+struct HashWriter<W> {
+    inner: W,
+    hash: Md5,
+}
+
+impl<W: Write> Write for HashWriter<W> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        let n = self.inner.write(data)?;
+        self.hash.update(&data[..n]);
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
     }
 }
 
@@ -514,8 +633,11 @@ impl PakBuilder {
         let result = (|| -> Result<()> {
             let file = OpenOptions::new().write(true).create_new(true).open(path)?;
             created.push(path.to_path_buf());
-            let mut dir = BufWriter::new(file);
-            for n in [MAGIC, 2, tree_size, data_size, 0, 0, 0] {
+            let mut dir = HashWriter {
+                inner: BufWriter::new(file),
+                hash: Md5::new(),
+            };
+            for n in [MAGIC, 2, tree_size, data_size, 0, 48, 0] {
                 dir.write_all(&n.to_le_bytes())?;
             }
             dir.write_all(&tree)?;
@@ -549,6 +671,10 @@ impl PakBuilder {
             if let Some((_, mut file)) = chunk {
                 file.flush()?;
             }
+            dir.write_all(&md5::digest(&tree))?;
+            dir.write_all(&md5::digest(b""))?;
+            let whole_hash = dir.hash.clone().finish();
+            dir.write_all(&whole_hash)?;
             dir.flush()?;
             Ok(())
         })();

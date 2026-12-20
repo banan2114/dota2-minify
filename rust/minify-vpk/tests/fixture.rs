@@ -28,9 +28,13 @@ fn fixture_fields_and_contents() {
     let file = tmp.0.join("fixture.vpk");
     let bytes = decode(FIXTURE);
     assert_eq!(bytes.len(), 157);
+    assert_eq!(minify_vpk::md5::digest(&bytes[28..87]), bytes[109..125]);
+    assert_eq!(minify_vpk::md5::digest(b""), bytes[125..141]);
+    assert_eq!(minify_vpk::md5::digest(&bytes[..141]), bytes[141..157]);
     assert_eq!(&bytes[8..12], &59u32.to_le_bytes());
     fs::write(&file, bytes).unwrap();
     let pak = Pak::open(file).unwrap();
+    pak.verify_self_hashes().unwrap();
     assert_eq!(pak.version(), 2);
     assert_eq!(pak.data_start(), 87);
     let entries: Vec<_> = pak.entries().collect();

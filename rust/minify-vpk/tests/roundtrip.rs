@@ -21,6 +21,7 @@ fn roundtrip_and_chunks() {
         let path = tmp.0.join(name);
         builder.write(&path, chunks).unwrap();
         let pak = Pak::open(&path).unwrap();
+        pak.verify_self_hashes().unwrap();
         assert_eq!(pak.entries().count(), 3);
         for (name, data, crc) in [
             ("empty", &b""[..], 0),
@@ -105,4 +106,70 @@ fn cli_create_list_extract() {
         .unwrap();
     assert_eq!(error.status.code(), Some(1));
     assert_eq!(String::from_utf8(error.stderr).unwrap().lines().count(), 1);
+}
+
+#[test]
+fn self_hash_section_and_repeat_extraction() {
+    let tmp = common::Temp::new();
+    let path = tmp.0.join("hashes.vpk");
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("a.txt", b"hello").unwrap();
+    builder.write(&path, None).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(u32::from_le_bytes(bytes[20..24].try_into().unwrap()), 48);
+    let tree_size = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    let data_size = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    let start = 28 + tree_size + data_size;
+    Pak::open(&path).unwrap().verify_self_hashes().unwrap();
+    assert_eq!(
+        minify_vpk::md5::digest(&bytes[28..28 + tree_size]),
+        bytes[start..start + 16]
+    );
+    assert_eq!(
+        minify_vpk::md5::digest(&bytes[..start + 32]),
+        bytes[start + 32..start + 48]
+    );
+    assert_eq!(bytes.len(), start + 48);
+    assert_eq!(
+        &bytes[start + 16..start + 32],
+        &[
+            0xd4, 0x1d, 0x8c, 0xd9, 0x8f, 0x00, 0xb2, 0x04, 0xe9, 0x80, 0x09, 0x98, 0xec, 0xf8,
+            0x42, 0x7e,
+        ]
+    );
+    let target = tmp.0.join("out");
+    assert_eq!(Pak::extract_all(&path, &target, |_| true).unwrap(), 1);
+    fs::write(target.join("a.txt"), b"local").unwrap();
+    assert_eq!(Pak::extract_all(&path, &target, |_| true).unwrap(), 0);
+    assert_eq!(fs::read(target.join("a.txt")).unwrap(), b"local");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_minify-vpk"))
+        .arg("extract")
+        .arg(&path)
+        .arg(&target)
+        .arg("--force")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert_eq!(fs::read(target.join("a.txt")).unwrap(), b"hello");
+}
+
+#[test]
+fn corrupt_archive_does_not_replace_existing_file() {
+    let tmp = common::Temp::new();
+    let path = tmp.0.join("corrupt.vpk");
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("a.txt", b"hello").unwrap();
+    builder.write(&path, None).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    let tree_size = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    bytes[28 + tree_size] ^= 1;
+    fs::write(&path, bytes).unwrap();
+    let pak = Pak::open(&path).unwrap();
+    assert!(pak.verify_self_hashes().is_err());
+    let target = tmp.0.join("out");
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("a.txt"), b"local").unwrap();
+    assert!(Pak::extract_all_with_force(&path, &target, |_| true, true).is_err());
+    assert_eq!(fs::read(target.join("a.txt")).unwrap(), b"local");
+    assert_eq!(fs::read_dir(target).unwrap().count(), 1);
 }
