@@ -53,7 +53,18 @@ jobs:
         run: uv run ruff check Minify tests
 
       - name: Run Pytest
-        run: uv run pytest
+        # A failing test prints its own summary into the run annotations: the job log
+        # is a large download, and the one line that matters should be on the summary page.
+        run: |
+          set +e
+          uv run pytest -q > pytest-report.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            summary=$(grep -E "^(FAILED|ERROR)|^E  " pytest-report.txt | head -40 | tr '\n' ' ')
+            echo "::error title=pytest::${summary}"
+            tail -60 pytest-report.txt
+          fi
+          exit "$status"
 
   # The Rust helper takes over VPK work when its binary is present, with the Python
   # implementation kept as a fallback, so both sides are built and compared here.
@@ -155,7 +166,18 @@ jobs:
         run: uv run ruff check Minify tests
 
       - name: Run Pytest
-        run: uv run pytest
+        # A failing test prints its own summary into the run annotations: the job log
+        # is a large download, and the one line that matters should be on the summary page.
+        run: |
+          set +e
+          uv run pytest -q > pytest-report.txt 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            summary=$(grep -E "^(FAILED|ERROR)|^E  " pytest-report.txt | head -40 | tr '\n' ' ')
+            echo "::error title=pytest::${summary}"
+            tail -60 pytest-report.txt
+          fi
+          exit "$status"
 
       - name: Compile both installers
         shell: pwsh
