@@ -103,3 +103,5 @@ venv.bak/
 venv/
 
 node_modules
+## Rust
+rust/*/target

@@ -54,6 +54,34 @@ jobs:
       - name: Run Pytest
         run: uv run pytest
 
+  # The Rust helper replaces the pure-Python VPK layer. Nothing in the app calls it
+  # yet, so this job only has to prove the crate builds and its tests pass.
+  rust:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        working-directory: rust/minify-vpk
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting
+        run: cargo fmt --check
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run the crate tests
+        run: cargo test
+
   # The linters above run on Linux, which cannot catch Windows-only paths (separators,
   # `os.startfile`, the Inno Setup scripts). This job is also the only place where the
   # installer is compiled outside of a release, so a broken .iss fails before shipping.

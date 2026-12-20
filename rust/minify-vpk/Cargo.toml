@@ -1,0 +1,12 @@
+[package]
+name = "minify-vpk"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "minify_vpk"
+path = "src/lib.rs"
+
+[[bin]]
+name = "minify-vpk"
+path = "src/main.rs"

@@ -1,0 +1,567 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+
+const MAGIC: u32 = 0x55aa1234;
+const DIR: u16 = 0x7fff;
+const BUFFER: usize = 64 * 1024;
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    Invalid(String),
+    NotFound(String),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::Invalid(s) => write!(f, "invalid VPK: {s}"),
+            Self::NotFound(s) => write!(f, "entry not found: {s}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(e) => Some(e),
+            _ => None,
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::Invalid(message.into())
+}
+
+fn u16le(r: &mut impl Read) -> Result<u16> {
+    let mut b = [0; 2];
+    r.read_exact(&mut b)?;
+    Ok(u16::from_le_bytes(b))
+}
+
+fn u32le(r: &mut impl Read) -> Result<u32> {
+    let mut b = [0; 4];
+    r.read_exact(&mut b)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn string(r: &mut impl Read) -> Result<String> {
+    let mut bytes = Vec::new();
+    loop {
+        let mut b = [0];
+        r.read_exact(&mut b)?;
+        if b[0] == 0 {
+            break;
+        }
+        if bytes.len() >= 4096 {
+            return Err(invalid("tree string too long"));
+        }
+        bytes.push(b[0]);
+    }
+    String::from_utf8(bytes).map_err(|_| invalid("tree string is not UTF-8"))
+}
+
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub path: String,
+    pub crc32: u32,
+    pub preload: u16,
+    pub archive_index: u16,
+    pub offset: u32,
+    /// Length of the data after the preload bytes.
+    pub length: u32,
+    preload_data: Vec<u8>,
+}
+
+impl Entry {
+    pub fn size(&self) -> u64 {
+        u64::from(self.preload) + u64::from(self.length)
+    }
+}
+
+#[derive(Debug)]
+pub struct Pak {
+    path: PathBuf,
+    version: u32,
+    data_start: u64,
+    entries: Vec<Entry>,
+}
+
+fn chunk_path(path: &Path, index: u16) -> Result<PathBuf> {
+    let stem = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .ok_or_else(|| invalid("invalid archive filename"))?;
+    let stem = stem.strip_suffix("_dir").unwrap_or(stem);
+    Ok(path.with_file_name(format!("{stem}_{index:03}.vpk")))
+}
+
+impl Pak {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let mut file = File::open(&path)?;
+        let file_len = file.metadata()?.len();
+        if u32le(&mut file)? != MAGIC {
+            return Err(invalid("bad magic"));
+        }
+        let version = u32le(&mut file)?;
+        let tree_size = u64::from(u32le(&mut file)?);
+        let (header_size, data_size) = match version {
+            1 => (12_u64, None),
+            2 => {
+                let data = u64::from(u32le(&mut file)?);
+                let archive_md5 = u64::from(u32le(&mut file)?);
+                let other_md5 = u64::from(u32le(&mut file)?);
+                let signature = u64::from(u32le(&mut file)?);
+                if 28 + tree_size + data + archive_md5 + other_md5 + signature > file_len {
+                    return Err(invalid("truncated sections"));
+                }
+                (28, Some(data))
+            }
+            _ => return Err(invalid("unsupported version")),
+        };
+        let data_start = header_size + tree_size;
+        if data_start > file_len {
+            return Err(invalid("truncated tree"));
+        }
+        let data_size = data_size.unwrap_or(file_len - data_start);
+        let mut tree = BufReader::new((&mut file).take(tree_size));
+        let mut entries = Vec::new();
+        let mut names = BTreeSet::new();
+        loop {
+            let ext = string(&mut tree)?;
+            if ext.is_empty() {
+                break;
+            }
+            loop {
+                let dir = string(&mut tree)?;
+                if dir.is_empty() {
+                    break;
+                }
+                loop {
+                    let name = string(&mut tree)?;
+                    if name.is_empty() {
+                        break;
+                    }
+                    let crc32 = u32le(&mut tree)?;
+                    let preload = u16le(&mut tree)?;
+                    let archive_index = u16le(&mut tree)?;
+                    let offset = u32le(&mut tree)?;
+                    let length = u32le(&mut tree)?;
+                    if u16le(&mut tree)? != 0xffff {
+                        return Err(invalid("bad entry terminator"));
+                    }
+                    let mut preload_data = vec![0; usize::from(preload)];
+                    tree.read_exact(&mut preload_data)?;
+                    let filename = if ext == " " {
+                        name
+                    } else {
+                        format!("{name}.{ext}")
+                    };
+                    let path = if dir == " " {
+                        filename
+                    } else {
+                        format!("{dir}/{filename}")
+                    };
+                    if !names.insert(path.clone()) {
+                        return Err(invalid("duplicate entry"));
+                    }
+                    if archive_index == DIR && u64::from(offset) + u64::from(length) > data_size {
+                        return Err(invalid("entry exceeds data section"));
+                    }
+                    entries.push(Entry {
+                        path,
+                        crc32,
+                        preload,
+                        archive_index,
+                        offset,
+                        length,
+                        preload_data,
+                    });
+                }
+            }
+        }
+        let remaining = tree.get_ref().limit() + tree.buffer().len() as u64;
+        if remaining != 0 {
+            return Err(invalid("unexpected bytes after tree"));
+        }
+        drop(tree);
+        Ok(Self {
+            path,
+            version,
+            data_start,
+            entries,
+        })
+    }
+
+    pub fn version(&self) -> u32 {
+        self.version
+    }
+    pub fn data_start(&self) -> u64 {
+        self.data_start
+    }
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+        self.entries.iter()
+    }
+
+    pub fn read_entry(&self, path: &str, writer: &mut impl Write) -> Result<()> {
+        let entry = self
+            .entries
+            .iter()
+            .find(|e| e.path == path)
+            .ok_or_else(|| Error::NotFound(path.to_owned()))?;
+        self.copy_entry(entry, writer)
+    }
+
+    fn copy_entry(&self, entry: &Entry, writer: &mut impl Write) -> Result<()> {
+        let mut crc = Crc::new();
+        writer.write_all(&entry.preload_data)?;
+        crc.update(&entry.preload_data);
+        if entry.length != 0 {
+            let (path, start) = if entry.archive_index == DIR {
+                (self.path.clone(), self.data_start + u64::from(entry.offset))
+            } else {
+                (
+                    chunk_path(&self.path, entry.archive_index)?,
+                    u64::from(entry.offset),
+                )
+            };
+            let mut file = File::open(path)?;
+            if start + u64::from(entry.length) > file.metadata()?.len() {
+                return Err(invalid("entry exceeds archive file"));
+            }
+            file.seek(SeekFrom::Start(start))?;
+            copy_crc(&mut file, writer, u64::from(entry.length), &mut crc)?;
+        }
+        if crc.finish() != entry.crc32 {
+            return Err(invalid("entry CRC mismatch"));
+        }
+        Ok(())
+    }
+
+    /// Extract selected entries into a directory. Existing files are never overwritten.
+    pub fn extract_all(
+        path: impl AsRef<Path>,
+        target: impl AsRef<Path>,
+        filter: impl Fn(&str) -> bool,
+    ) -> Result<usize> {
+        let pak = Self::open(path)?;
+        // Validate the entire tree before creating anything.
+        for entry in &pak.entries {
+            validate_path(&entry.path)?;
+        }
+        fs::create_dir_all(target.as_ref())?;
+        let root = fs::canonicalize(target.as_ref())?;
+        let mut count = 0;
+        for entry in pak.entries.iter().filter(|e| filter(&e.path)) {
+            let mut parts = entry.path.split('/').peekable();
+            let mut dest = root.clone();
+            while let Some(part) = parts.next() {
+                dest.push(part);
+                if parts.peek().is_some() {
+                    match fs::create_dir(&dest) {
+                        Ok(()) => (),
+                        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
+                        Err(e) => return Err(e.into()),
+                    }
+                    let meta = fs::symlink_metadata(&dest)?;
+                    if meta.file_type().is_symlink() || !meta.is_dir() {
+                        return Err(invalid("unsafe extraction directory"));
+                    }
+                    if !fs::canonicalize(&dest)?.starts_with(&root) {
+                        return Err(invalid("extraction escaped target"));
+                    }
+                }
+            }
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&dest)?;
+            let result = pak.copy_entry(entry, &mut file);
+            drop(file);
+            if let Err(e) = result {
+                let _ = fs::remove_file(&dest);
+                return Err(e);
+            }
+            count += 1;
+        }
+        Ok(count)
+    }
+}
+
+fn validate_path(path: &str) -> Result<()> {
+    if path.is_empty() || path.contains("..") || path.contains(['\\', ':', '\0']) {
+        return Err(invalid("unsafe entry path"));
+    }
+    for part in path.split('/') {
+        let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let device = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && matches!(stem.as_bytes()[3], b'1'..=b'9'));
+        if part.is_empty()
+            || part == "."
+            || part.ends_with([' ', '.'])
+            || device
+            || part.chars().any(|c| c < ' ' || "<>\"|?*".contains(c))
+        {
+            return Err(invalid("unsafe entry path"));
+        }
+    }
+    Ok(())
+}
+
+struct Crc(u32);
+const CRC_TABLE: [u32; 256] = crc_table();
+
+const fn crc_table() -> [u32; 256] {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut value = i as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            value = (value >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(value & 1));
+            bit += 1;
+        }
+        table[i] = value;
+        i += 1;
+    }
+    table
+}
+
+impl Crc {
+    fn new() -> Self {
+        Self(!0)
+    }
+    fn update(&mut self, data: &[u8]) {
+        for &byte in data {
+            self.0 = (self.0 >> 8) ^ CRC_TABLE[((self.0 ^ u32::from(byte)) & 0xff) as usize];
+        }
+    }
+    fn finish(self) -> u32 {
+        !self.0
+    }
+}
+
+fn copy_crc(
+    reader: &mut impl Read,
+    writer: &mut impl Write,
+    mut size: u64,
+    crc: &mut Crc,
+) -> Result<()> {
+    let mut buf = [0; BUFFER];
+    while size > 0 {
+        let n = size.min(BUFFER as u64) as usize;
+        reader.read_exact(&mut buf[..n])?;
+        writer.write_all(&buf[..n])?;
+        crc.update(&buf[..n]);
+        size -= n as u64;
+    }
+    Ok(())
+}
+
+enum Source {
+    File(PathBuf),
+    Bytes(Vec<u8>),
+}
+
+impl Source {
+    fn reader(&self) -> Result<Box<dyn Read + '_>> {
+        match self {
+            Self::File(path) => Ok(Box::new(File::open(path)?)),
+            Self::Bytes(data) => Ok(Box::new(data.as_slice())),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PakBuilder {
+    files: BTreeMap<String, Source>,
+}
+
+impl PakBuilder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_file(&mut self, path: &str, source: impl AsRef<Path>) -> Result<()> {
+        self.add(path, Source::File(source.as_ref().to_path_buf()))
+    }
+
+    pub fn add_bytes(&mut self, path: &str, data: &[u8]) -> Result<()> {
+        self.add(path, Source::Bytes(data.to_vec()))
+    }
+
+    fn add(&mut self, path: &str, source: Source) -> Result<()> {
+        validate_path(path)?;
+        if self.files.contains_key(path) {
+            return Err(invalid("duplicate entry"));
+        }
+        self.files.insert(path.to_owned(), source);
+        Ok(())
+    }
+
+    /// Write a v2 archive. Output files must not already exist.
+    pub fn write(&self, path: impl AsRef<Path>, chunk_size: Option<u64>) -> Result<()> {
+        let path = path.as_ref();
+        if chunk_size == Some(0) {
+            return Err(invalid("zero chunk size"));
+        }
+        // Scan once for sizes and checksums, then stream again into the output.
+        let mut records = Vec::new();
+        let mut index = 0_u16;
+        let mut offset = 0_u64;
+        for (name, source) in &self.files {
+            let mut reader = source.reader()?;
+            let mut crc = Crc::new();
+            let mut size = 0_u64;
+            let mut buf = [0; BUFFER];
+            loop {
+                let n = reader.read(&mut buf)?;
+                if n == 0 {
+                    break;
+                }
+                size = size
+                    .checked_add(n as u64)
+                    .ok_or_else(|| invalid("file too large"))?;
+                crc.update(&buf[..n]);
+            }
+            if size > u64::from(u32::MAX) {
+                return Err(invalid("file too large"));
+            }
+            let limit = chunk_size
+                .unwrap_or(u64::from(u32::MAX))
+                .min(u64::from(u32::MAX));
+            if size > limit {
+                return Err(invalid("file exceeds chunk size"));
+            }
+            if offset + size > limit {
+                if chunk_size.is_none() {
+                    return Err(invalid("data section too large"));
+                }
+                index = index
+                    .checked_add(1)
+                    .filter(|i| *i < DIR)
+                    .ok_or_else(|| invalid("too many chunks"))?;
+                offset = 0;
+            }
+            let archive = if chunk_size.is_some() { index } else { DIR };
+            records.push((
+                name.as_str(),
+                source,
+                crc.finish(),
+                archive,
+                offset as u32,
+                size as u32,
+            ));
+            offset += size;
+        }
+        let mut tree = Vec::new();
+        type Record = (u32, u16, u32, u32);
+        let mut groups: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Record>>> = BTreeMap::new();
+        for &(name, _, crc, archive, offset, size) in &records {
+            let (dir, filename) = name.rsplit_once('/').unwrap_or((" ", name));
+            let (stem, ext) = filename
+                .rsplit_once('.')
+                .filter(|(s, e)| !s.is_empty() && !e.is_empty())
+                .unwrap_or((filename, " "));
+            groups
+                .entry(ext)
+                .or_default()
+                .entry(dir)
+                .or_default()
+                .insert(stem, (crc, archive, offset, size));
+        }
+        for (ext, dirs) in groups {
+            put_string(&mut tree, ext);
+            for (dir, files) in dirs {
+                put_string(&mut tree, dir);
+                for (name, (crc, archive, offset, size)) in files {
+                    put_string(&mut tree, name);
+                    tree.extend_from_slice(&crc.to_le_bytes());
+                    tree.extend_from_slice(&0_u16.to_le_bytes());
+                    tree.extend_from_slice(&archive.to_le_bytes());
+                    tree.extend_from_slice(&offset.to_le_bytes());
+                    tree.extend_from_slice(&size.to_le_bytes());
+                    tree.extend_from_slice(&0xffff_u16.to_le_bytes());
+                }
+                tree.push(0);
+            }
+            tree.push(0);
+        }
+        tree.push(0);
+        let tree_size = u32::try_from(tree.len()).map_err(|_| invalid("tree too large"))?;
+        let data_size = if chunk_size.is_none() {
+            offset as u32
+        } else {
+            0
+        };
+        let mut created = Vec::new();
+        let result = (|| -> Result<()> {
+            let file = OpenOptions::new().write(true).create_new(true).open(path)?;
+            created.push(path.to_path_buf());
+            let mut dir = BufWriter::new(file);
+            for n in [MAGIC, 2, tree_size, data_size, 0, 0, 0] {
+                dir.write_all(&n.to_le_bytes())?;
+            }
+            dir.write_all(&tree)?;
+            let mut chunk: Option<(u16, BufWriter<File>)> = None;
+            for (_, source, expected, archive, _, size) in records {
+                let writer: &mut dyn Write = if archive == DIR {
+                    &mut dir
+                } else {
+                    if chunk.as_ref().map(|(i, _)| *i) != Some(archive) {
+                        if let Some((_, mut old)) = chunk.take() {
+                            old.flush()?;
+                        }
+                        let name = chunk_path(path, archive)?;
+                        let file = OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&name)?;
+                        created.push(name);
+                        chunk = Some((archive, BufWriter::new(file)));
+                    }
+                    &mut chunk.as_mut().ok_or_else(|| invalid("missing chunk"))?.1
+                };
+                let mut reader = source.reader()?;
+                let mut crc = Crc::new();
+                copy_crc(&mut reader, &mut { writer }, u64::from(size), &mut crc)?;
+                let mut extra = [0];
+                if reader.read(&mut extra)? != 0 || crc.finish() != expected {
+                    return Err(invalid("source changed during build"));
+                }
+            }
+            if let Some((_, mut file)) = chunk {
+                file.flush()?;
+            }
+            dir.flush()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            for name in created {
+                let _ = fs::remove_file(name);
+            }
+        }
+        result
+    }
+}
+
+fn put_string(out: &mut Vec<u8>, value: &str) {
+    out.extend_from_slice(value.as_bytes());
+    out.push(0);
+}
