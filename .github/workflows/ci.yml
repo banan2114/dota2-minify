@@ -82,6 +82,21 @@ jobs:
       - name: Run the crate tests
         run: cargo test
 
+      - name: Install Python for the cross-check
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Python dependencies
+        working-directory: .
+        run: uv sync --group dev
+
+      - name: Cross-check the crate against the Python VPK library
+        working-directory: .
+        env:
+          MINIFY_VPK_BIN: rust/minify-vpk/target/debug/minify-vpk${{ runner.os == 'Windows' && '.exe' || '' }}
+        run: uv run pytest tests/test_vpk_crosscheck.py -q
+
   # The linters above run on Linux, which cannot catch Windows-only paths (separators,
   # `os.startfile`, the Inno Setup scripts). This job is also the only place where the
   # installer is compiled outside of a release, so a broken .iss fails before shipping.
