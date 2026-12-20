@@ -166,18 +166,17 @@ jobs:
         run: uv run ruff check Minify tests
 
       - name: Run Pytest
-        # A failing test prints its own summary into the run annotations: the job log
-        # is a large download, and the one line that matters should be on the summary page.
+        # Same deal as on Linux: the failing summary goes into the annotations.
+        shell: pwsh
         run: |
-          set +e
           uv run pytest -q > pytest-report.txt 2>&1
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            summary=$(grep -E "^(FAILED|ERROR)|^E  " pytest-report.txt | head -40 | tr '\n' ' ')
-            echo "::error title=pytest::${summary}"
-            tail -60 pytest-report.txt
-          fi
-          exit "$status"
+          if ($LASTEXITCODE -ne 0) {
+            $summary = (Select-String -Path pytest-report.txt -Pattern '^(FAILED|ERROR)|^E  ' |
+              Select-Object -First 40 | ForEach-Object { $_.Line }) -join ' '
+            Write-Output "::error title=pytest::$summary"
+            Get-Content pytest-report.txt -Tail 60
+            exit 1
+          }
 
       - name: Compile both installers
         shell: pwsh

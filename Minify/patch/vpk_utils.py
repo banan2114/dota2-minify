@@ -188,6 +188,12 @@ def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
             output.add_text("&extracting_terminal", path, indent=True)
         return
 
+    # A refused job may have written some of the files before giving up. They did not
+    # exist before this call, so dropping them costs nothing and stops the reader below
+    # from skipping a half-written file just because something with that name is there.
+    for path in pending:
+        fs.remove_path(os.path.join(path_to_extract_to, path))
+
     vpk_lock = threading.Lock()
 
     def extract_file(path):

@@ -57,3 +57,14 @@ def test_resourcecompiler_writes_combined_log_and_validates():
         helper.compile()
 
     mock_open.return_value.__enter__.return_value.write.assert_called_once_with(result.stdout)
+
+
+def test_image_reference_xml_lists_every_image():
+    expected = (
+        '<root>\n    <Panel class="AddonLoadingRoot">\n'
+        + '\t\t\t<Image src="file://a.png" />\n\t\t\t<Image src="file://b/c.png" />'
+        + "\n    </Panel>\n</root>\n"
+    )
+
+    assert helper.create_img_ref_xml(["a.png", "b/c.png"]) == expected
+    assert helper.create_img_ref_xml([]) == ('<root>\n    <Panel class="AddonLoadingRoot">\n\n    </Panel>\n</root>\n')

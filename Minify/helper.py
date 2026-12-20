@@ -161,9 +161,12 @@ def create_img_ref_xml(img_path_list):
     for img_path in img_path_list:
         xml_list.append(f'\t\t\t<Image src="file://{img_path}" />')
 
-    return rf"""<root>
+    # Assembled outside the f-string: a backslash inside one is only legal from 3.12 on,
+    # and a module that cannot be imported cannot be tested either.
+    entries = "\n".join(xml_list)
+    return f"""<root>
     <Panel class="AddonLoadingRoot">
-{"\n".join(xml_list)}
+{entries}
     </Panel>
 </root>
 """
