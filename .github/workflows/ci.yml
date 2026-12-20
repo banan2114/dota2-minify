@@ -91,7 +91,17 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
 
       - name: Run the crate tests
-        run: cargo test
+        shell: bash
+        # Same reason as above: the failing assertions have to be readable afterwards.
+        run: |
+          if cargo test > cargo-test.log 2>&1; then
+            tail -3 cargo-test.log
+            exit 0
+          fi
+          tail -c 3000 cargo-test.log | tr '\n' ' ' | while IFS= read -r line; do
+            echo "::error title=cargo-test::${line}"
+          done
+          exit 1
 
       - name: Build the helper binary
         run: cargo build
