@@ -8,6 +8,7 @@ RESET = "\033[0m"
 
 _listeners = []
 _download_listeners = []
+_step_listeners = []
 
 
 def register_listener(callback):
@@ -28,6 +29,30 @@ def register_download_listener(callback):
 def unregister_download_listener(callback):
     if callback in _download_listeners:
         _download_listeners.remove(callback)
+
+
+def register_step_listener(callback):
+    if callback not in _step_listeners:
+        _step_listeners.append(callback)
+
+
+def unregister_step_listener(callback):
+    if callback in _step_listeners:
+        _step_listeners.remove(callback)
+
+
+def emit_steps(steps):
+    """Hands the whole step list to the window.
+
+    The list is small and a run only touches it a dozen times, so every listener gets
+    all of it: a listener can redraw from scratch instead of rebuilding state from
+    deltas it may have missed.
+    """
+    for listener in list(_step_listeners):
+        try:
+            listener([dict(step) for step in steps])
+        except Exception:
+            pass
 
 
 def emit_download_progress(

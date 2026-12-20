@@ -29,6 +29,18 @@ export interface UpdateInfo {
   publishedAt?: string;
 }
 
+export type PatchStepState = "pending" | "running" | "done" | "skipped" | "stopped";
+
+/** One stage of the patch run, as `core.steps` reports it. */
+export interface PatchStep {
+  id: string;
+  index: number;
+  total: number;
+  state: PatchStepState;
+  /** Seconds this step took, or has been running so far. */
+  elapsed: number;
+}
+
 export interface PatchStatus {
   game_found: boolean;
   patched: boolean;

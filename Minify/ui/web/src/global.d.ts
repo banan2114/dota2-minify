@@ -11,6 +11,15 @@ declare global {
         get_available_languages: () => Promise<string[]>;
         get_available_game_languages: () => Promise<string[]>;
         get_logs: () => Promise<Array<{ text: string; type: string; timestamp?: string }>>;
+        get_steps?: () => Promise<
+          Array<{
+            id: string;
+            index: number;
+            total: number;
+            state: "pending" | "running" | "done" | "skipped" | "stopped";
+            elapsed: number;
+          }>
+        >;
         get_downloads: () => Promise<
           Array<{
             id: string;
@@ -132,6 +141,15 @@ declare global {
       };
     };
     onLogReceived?: (logEntry: { text: string; type: string; timestamp?: string }) => void;
+    onPatchSteps?: (
+      steps: Array<{
+        id: string;
+        index: number;
+        total: number;
+        state: "pending" | "running" | "done" | "skipped" | "stopped";
+        elapsed: number;
+      }>,
+    ) => void;
     onPatchStatusChange?: (status: boolean, job?: string) => void;
     onDownloadProgress?: (data: {
       id: string;

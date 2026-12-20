@@ -94,6 +94,9 @@ class Api:
     def get_logs(self) -> List[Dict[str, Any]]:
         return self.patch_service.get_logs()
 
+    def get_steps(self) -> List[Dict[str, Any]]:
+        return self.patch_service.get_steps()
+
     def get_downloads(self) -> List[Dict[str, Any]]:
         return self.patch_service.get_downloads()
 

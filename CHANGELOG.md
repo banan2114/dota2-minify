@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Added
+
+- The patch run shows where it is: a row of steps above the terminal (preparing, mods,
+  decompiling, compiling, packing, checking the pak) with the current one highlighted, how
+  long each took and which ones this run skipped. Stopped steps stay visible after the run
+  instead of leaving a spinner behind, in the installed languages.
+
 ## [3.0.0] - 2026-12-20
 
 The first release of this line. Everything below sits on top of upstream Minify 2.0.2 and
