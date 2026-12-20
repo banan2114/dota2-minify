@@ -101,6 +101,9 @@ jobs:
   build-windows:
     if: ${{ inputs.build_installer || inputs.build_portable }}
     runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -125,8 +128,12 @@ jobs:
       - name: Stage the Rust VPK helper
         shell: bash
         run: cp rust/minify-vpk/target/release/minify-vpk.exe Minify/bin/minify-vpk.exe
-      - name: Build executable and package release assets
-        run: uv run python scripts/build.py
+      - name: Build the web interface
+        run: uv run python scripts/build.py --skip-pyinstaller --skip-assets
+      - name: Freeze the application with PyInstaller
+        run: uv run python scripts/build.py --skip-npm --skip-assets
+      - name: Package release assets
+        run: uv run python scripts/build.py --skip-npm --skip-pyinstaller
       - name: Upload unsigned Windows bundle
         uses: actions/upload-artifact@v4
         with:
