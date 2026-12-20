@@ -34,6 +34,12 @@ datas = [
     (os.path.abspath(os.path.join(SPECPATH, "../Minify/ui/web/src/app.css")), "ui"),
 ]
 
+# PyInstaller imports every collected package in a helper process to discover the DLL
+# search paths they set up, which means importing the application packages as well. That
+# import must not try to ask the user where Steam is installed: with nobody to answer it,
+# the helper blocks forever and the build never finishes.
+os.environ["MINIFY_NO_PROMPT"] = "1"
+
 a = Analysis(
     ["../Minify/__main__.py"],
     pathex=["../Minify"],
