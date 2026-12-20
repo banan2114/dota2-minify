@@ -77,10 +77,10 @@ def _latest_release(item: dict[str, Any]) -> dict[str, Any]:
     if releases is None:
         tag = "latest"
     else:
-        compatible_tags = [tag for tag, versions in releases.items() if base.VERSION in versions]
+        compatible_tags = [tag for tag, versions in releases.items() if base.COMPAT_VERSION in versions]
         tag = max(compatible_tags, key=_release_version_key, default=None)
         if tag is None:
-            raise ValueError(f"No release supports Minify {base.VERSION}.")
+            raise ValueError(f"No release supports Minify {base.COMPAT_VERSION}.")
 
     asset_url = asset_template.replace("{tag}", urllib.parse.quote(tag, safe=""))
     parsed_asset = urllib.parse.urlparse(asset_url)
@@ -178,8 +178,8 @@ def _compatible_versions(item: dict[str, Any]) -> list[str]:
 def _tag_is_compatible(item: dict[str, Any], tag: Any) -> bool:
     releases = _release_compatibility(item)
     if releases is not None:
-        return isinstance(tag, str) and base.VERSION in releases.get(tag, [])
-    return base.VERSION in _compatible_versions(item)
+        return isinstance(tag, str) and base.COMPAT_VERSION in releases.get(tag, [])
+    return base.COMPAT_VERSION in _compatible_versions(item)
 
 
 def _enrich_entry(item: dict[str, Any], records: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
@@ -191,7 +191,7 @@ def _enrich_entry(item: dict[str, Any], records: dict[str, dict[str, Any]]) -> d
     key = _item_key(item_type, name)
     record = records.get(key, {})
     installed = isinstance(record, dict) and bool(record)
-    compatible = base.VERSION in _compatible_versions(item)
+    compatible = base.COMPAT_VERSION in _compatible_versions(item)
     if not compatible and not installed:
         return None
     result = {
@@ -206,7 +206,7 @@ def _enrich_entry(item: dict[str, Any], records: dict[str, dict[str, Any]]) -> d
         "installed": installed,
         "installed_tag": record.get("tag") if isinstance(record, dict) else None,
         "installed_compatible": installed and _tag_is_compatible(item, record.get("tag")),
-        "current_version": base.VERSION,
+        "current_version": base.COMPAT_VERSION,
         "latest_tag": None,
         "update_available": False,
         "available": False,
@@ -597,8 +597,8 @@ def _find_compatible_item(item_id: str) -> dict[str, Any]:
             continue
         if _item_key(item["type"], item["name"]) != item_id:
             continue
-        if base.VERSION not in _compatible_versions(item):
-            raise ValueError(f"This item does not support Minify {base.VERSION}.")
+        if base.COMPAT_VERSION not in _compatible_versions(item):
+            raise ValueError(f"This item does not support Minify {base.COMPAT_VERSION}.")
         return item
     raise ValueError("The registry item no longer exists.")
 
