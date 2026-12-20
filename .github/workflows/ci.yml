@@ -74,7 +74,16 @@ jobs:
           components: rustfmt, clippy
 
       - name: Check formatting
-        run: cargo fmt --check
+        shell: bash
+        # The job log is only readable from the runner, so a formatting failure is
+        # repeated as an annotation that shows what rustfmt would change.
+        run: |
+          if cargo fmt --check; then
+            exit 0
+          fi
+          cargo fmt
+          echo "::error title=rustfmt::$(git diff -U0 -- '*.rs' | tr '\n' ' ' | cut -c1-3000)"
+          exit 1
 
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
