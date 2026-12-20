@@ -230,24 +230,43 @@ VERIFY_REPORT_LIMIT = 5
 VERIFY_JUNK_SUFFIXES = (".tmp", ".partial", ".download", ".crdownload")
 
 
-def _pack_entry_size(entry) -> int:
-    """Bytes the directory entry promises, preloaded data included."""
-    return (getattr(entry, "preload_length", 0) or 0) + (getattr(entry, "length", 0) or 0)
+class PackUnverifiable(RuntimeError):
+    """The archive could not be inspected at all, which says nothing about its content.
+
+    Opening a pak can fail for reasons that have nothing to do with the pak - a locked
+    file, a handle limit - and reporting those as "the pak is broken" would throw away a
+    perfectly good build.
+    """
+
+
+def _entry_length(meta) -> int:
+    """Bytes an index entry stands for: preloaded data plus the part in a chunk file."""
+    if isinstance(meta, dict):
+        return (meta.get("preload_length", 0) or 0) + (meta.get("file_length", 0) or 0)
+    # read_index_iter() yields (preload, crc32, preload_length, archive, offset, length)
+    preload_length, file_length = meta[2], meta[5]
+    return (preload_length or 0) + (file_length or 0)
 
 
 def verify_pack(pak_path, source_dir):
     """Self-check of a freshly built pak against the folder it was built from.
 
     Returns `(checked, missing, wrong_size, leftovers)`. A pak that cannot be read or
-    holds nothing raises RuntimeError: such an archive must never reach the game, so the
-    caller has to drop it instead of installing it.
+    holds nothing raises: `PackUnverifiable` when the archive could not be inspected,
+    `RuntimeError` when it is genuinely empty.
+
+    The index is read in one pass on purpose. `VPK.get_file()` opens a file handle per
+    entry and keeps it open, so asking it about every entry of a real pak - thousands of
+    files - runs the process out of descriptors on Windows (CRT limit: 512).
     """
     try:
         pak = vpk.open(pak_path)
-        entries = {filepath: pak.get_file(filepath) for filepath in pak}
+        sizes = {filepath: _entry_length(meta) for filepath, meta in pak.items()}
+    except OSError as error:
+        raise PackUnverifiable(str(error)) from error
     except Exception as error:
         raise RuntimeError(str(error)) from error
-    if not entries:
+    if not sizes:
         raise RuntimeError("the pak holds no files")
 
     missing = []
@@ -261,12 +280,11 @@ def verify_pack(pak_path, source_dir):
             checked += 1
             if filename.lower().endswith(VERIFY_JUNK_SUFFIXES):
                 leftovers.append(relative)
-            entry = entries.get(relative)
-            if entry is None:
+            packed = sizes.get(relative)
+            if packed is None:
                 missing.append(relative)
                 continue
             on_disk = os.path.getsize(full_path)
-            packed = _pack_entry_size(entry)
             if packed != on_disk:
                 wrong_size.append(f"{relative} ({packed} != {on_disk})")
 

@@ -141,5 +141,6 @@
   "pak_verify_wrong_size": "Wrong size in the built pak: {0}",
   "pak_verify_leftovers": "Temporary leftovers in the built pak: {0}",
   "pak_verify_unmarked": "The built pak is not marked as a Minify pak, its metadata is missing",
-  "pak_verify_broken": "The built pak failed the self-check and was removed, nothing was installed: {0}"
+  "pak_verify_broken": "The built pak failed the self-check and was removed, nothing was installed: {0}",
+  "pak_verify_skipped": "The built pak could not be checked and was kept as is: {0}"
 }

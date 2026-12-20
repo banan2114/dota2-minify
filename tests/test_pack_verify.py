@@ -92,3 +92,29 @@ def test_remove_pak_family_leaves_the_neighbours_alone(tmp_path):
 
     assert not any(path.exists() for path in family)
     assert neighbour.exists()
+
+
+def test_the_check_does_not_hold_a_handle_per_entry(tmp_path, monkeypatch):
+    """`VPK.get_file()` keeps a file open per entry: thousands of them exhaust Windows."""
+
+    def refuse(self, path):
+        raise AssertionError("get_file() opens a handle per entry")
+
+    source, pak_path = build_pak(tmp_path)
+    monkeypatch.setattr(vpk.VPK, "get_file", refuse)
+
+    checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(str(pak_path), str(source))
+
+    assert (checked, missing, wrong_size, leftovers) == (2, [], [], [])
+
+
+def test_a_pak_that_cannot_be_opened_is_unverifiable_not_broken(tmp_path, monkeypatch):
+    source, pak_path = build_pak(tmp_path)
+
+    def no_descriptors(*args, **kwargs):
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr(vpk, "open", no_descriptors)
+
+    with pytest.raises(vpk_utils.PackUnverifiable):
+        vpk_utils.verify_pack(str(pak_path), str(source))

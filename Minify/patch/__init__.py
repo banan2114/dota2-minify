@@ -404,6 +404,10 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(
                     pak_path, constants.minify_dota_compile_output_path
                 )
+            except vpk_utils.PackUnverifiable as error:
+                # The archive could not be looked at - a locked file, a handle limit. That
+                # is not evidence against the pak, so it stays and the run carries on.
+                output.add_text("&pak_verify_skipped", str(error), msg_type="warning")
             except RuntimeError as error:
                 vpk_utils.remove_pak_family(pak_path)
                 output.add_text("&pak_verify_broken", str(error), msg_type="error")
