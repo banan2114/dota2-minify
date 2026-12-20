@@ -1,0 +1,120 @@
+"""The optional Rust helper and the Python fallback around it.
+
+The helper tests need a built binary: point MINIFY_VPK_BIN at it, which the Rust CI job
+does. Everything that does not need the binary runs everywhere.
+"""
+
+import os
+from unittest.mock import patch as mock_patch
+
+import pytest
+import vpk
+from patch import vpk_native, vpk_utils
+
+BINARY = os.environ.get("MINIFY_VPK_BIN", "")
+
+needs_binary = pytest.mark.skipif(
+    not BINARY,
+    reason="set MINIFY_VPK_BIN to a built minify-vpk binary",
+)
+
+
+def _package(tmp_path):
+    source = tmp_path / "source"
+    (source / "sub").mkdir(parents=True)
+    (source / "a.txt").write_bytes(b"hello minify\n")
+    (source / "sub" / "b.bin").write_bytes(b"BINARY\x00\x01\x02")
+    pak = tmp_path / "python_dir.vpk"
+    vpk.new(str(source)).save(str(pak))
+    return pak
+
+
+def test_binary_path_ignores_a_missing_override(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINIFY_VPK_BIN", str(tmp_path / "nowhere"))
+    assert vpk_native.binary_path() is None
+
+
+def test_binary_path_returns_the_override(monkeypatch):
+    monkeypatch.setenv("MINIFY_VPK_BIN", __file__)
+    assert vpk_native.binary_path() == __file__
+
+
+def test_extract_without_a_binary_returns_false(monkeypatch, tmp_path):
+    monkeypatch.delenv("MINIFY_VPK_BIN", raising=False)
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: None)
+    assert vpk_native.extract("pak.vpk", tmp_path, ["a.txt"]) is False
+
+
+def test_extract_without_paths_is_not_the_helper_s_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: __file__)
+    assert vpk_native.extract("pak.vpk", tmp_path, []) is False
+
+
+def test_failed_helper_falls_back_without_raising(monkeypatch, tmp_path):
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: __file__)
+    with mock_patch("patch.vpk_native.log.write_warning") as warning:
+        assert vpk_native.extract(__file__, tmp_path, ["a.txt"]) is False
+    assert warning.called
+
+
+@needs_binary
+def test_helper_extracts_the_selected_entries(tmp_path):
+    pak = _package(tmp_path)
+    target = tmp_path / "out"
+
+    assert vpk_native.extract(str(pak), str(target), ["a.txt"]) is True
+
+    assert (target / "a.txt").read_bytes() == b"hello minify\n"
+    assert not (target / "sub" / "b.bin").exists()
+
+
+@needs_binary
+def test_helper_reports_unknown_entries_so_the_caller_can_fall_back(tmp_path):
+    pak = _package(tmp_path)
+    target = tmp_path / "out"
+
+    assert vpk_native.extract(str(pak), str(target), ["a.txt", "nope.bin"]) is False
+    assert not target.exists()
+
+
+@needs_binary
+def test_vpk_utils_extract_uses_the_helper_and_keeps_the_ui_log(tmp_path):
+    pak = _package(tmp_path)
+    opened = vpk.open(str(pak))
+    target = tmp_path / "out"
+
+    with mock_patch("patch.vpk_utils.output.add_text") as add_text:
+        vpk_utils.extract(opened, ["a.txt", "sub/b.bin"], str(target))
+
+    assert (target / "a.txt").read_bytes() == b"hello minify\n"
+    assert (target / "sub" / "b.bin").read_bytes() == b"BINARY\x00\x01\x02"
+    assert add_text.call_count == 2
+
+
+@needs_binary
+def test_vpk_utils_extract_falls_back_when_the_helper_refuses(tmp_path):
+    pak = _package(tmp_path)
+    opened = vpk.open(str(pak))
+    target = tmp_path / "out"
+
+    with mock_patch("patch.vpk_utils.output.add_text") as add_text:
+        vpk_utils.extract(opened, ["a.txt", "missing.txt"], str(target))
+
+    # The Python reader skips the entry that is not in the archive and warns about it.
+    assert (target / "a.txt").read_bytes() == b"hello minify\n"
+    assert add_text.call_count == 1
+
+
+@needs_binary
+def test_vpk_utils_extract_leaves_existing_files_alone(tmp_path):
+    pak = _package(tmp_path)
+    opened = vpk.open(str(pak))
+    target = tmp_path / "out"
+    target.mkdir()
+    (target / "a.txt").write_bytes(b"local")
+
+    with mock_patch("patch.vpk_utils.output.add_text") as add_text:
+        vpk_utils.extract(opened, ["a.txt"], str(target))
+
+    assert (target / "a.txt").read_bytes() == b"local"
+    assert add_text.call_count == 0

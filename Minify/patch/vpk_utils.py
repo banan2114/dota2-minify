@@ -9,6 +9,8 @@ from concurrent.futures import ThreadPoolExecutor
 import vpk
 from core import base, config, constants, fs, log, output, timing, utils
 
+from patch import vpk_native
+
 DEFAULT_VPK_CHUNK_SIZE = 100 * 1024 * 1024
 VPK_ARCHIVE_MD5_CHUNK_SIZE = 1024 * 1024
 
@@ -171,6 +173,15 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
 def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
     if isinstance(paths, str):
         paths = [paths]
+
+    # The Rust helper takes the whole job when it can; anything it refuses (a path that
+    # is not in the archive, a binary that is older than the archive) falls back to the
+    # Python reader below, which also reports the missing entries.
+    pending = [path for path in paths if not os.path.exists(os.path.join(path_to_extract_to, path))]
+    if pending and vpk_native.extract(getattr(vpk_to_extract_from, "vpk_path", None), path_to_extract_to, paths):
+        for path in pending:
+            output.add_text("&extracting_terminal", path, indent=True)
+        return
 
     vpk_lock = threading.Lock()
 
