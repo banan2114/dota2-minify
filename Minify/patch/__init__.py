@@ -19,6 +19,7 @@ from core import base, cancel, config, constants, fs, log, mods_shared, output, 
 from patch import (
     blacklist,
     manifest_utils,
+    pak_cache,
     util as patch_utils,
     remap_processor,
     replacer,
@@ -44,6 +45,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
     global dota_version_changed
 
     cancel.reset()
+    pak_cache.reset()
 
     if conditions.is_dota_running("&close_dota_terminal", "warning"):
         return
@@ -297,6 +299,10 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     dota_extracts.append(compiled)
 
             timing.record("mods", time.perf_counter() - mod_started)
+
+        # Hand the mods' pak lookups to the next run: they depend on the game's file
+        # list, not on the mods, so a patch on the same Dota version skips the searches.
+        pak_cache.flush()
 
         if conditions.workshop_installed:
             core_extracts = list(set(core_extracts))
