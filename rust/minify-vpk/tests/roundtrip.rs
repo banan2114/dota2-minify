@@ -173,3 +173,154 @@ fn corrupt_archive_does_not_replace_existing_file() {
     assert_eq!(fs::read(target.join("a.txt")).unwrap(), b"local");
     assert_eq!(fs::read_dir(target).unwrap().count(), 1);
 }
+
+#[test]
+fn cli_only_is_exact_and_checks_missing_before_writing() {
+    let tmp = common::Temp::new();
+    let path = tmp.0.join("select.vpk");
+    let mut builder = PakBuilder::new();
+    for name in ["a.txt", "dir/b.txt", "c.txt"] {
+        builder.add_bytes(name, name.as_bytes()).unwrap();
+    }
+    builder.write(&path, None).unwrap();
+    let exe = env!("CARGO_BIN_EXE_minify-vpk");
+    let target = tmp.0.join("out");
+    let result = std::process::Command::new(exe)
+        .arg("extract")
+        .arg(&path)
+        .arg(&target)
+        .args(["--only", "dir/b.txt", "--only", "c.txt"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(!target.join("a.txt").exists());
+    assert_eq!(fs::read(target.join("dir/b.txt")).unwrap(), b"dir/b.txt");
+    assert_eq!(fs::read(target.join("c.txt")).unwrap(), b"c.txt");
+    let missing_target = tmp.0.join("missing");
+    let result = std::process::Command::new(exe)
+        .arg("extract")
+        .arg(&path)
+        .arg(&missing_target)
+        .args([
+            "--only",
+            "a.txt",
+            "--only",
+            "A.txt",
+            "--only",
+            "dir/./b.txt",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(!missing_target.exists());
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert_eq!(stderr.lines().count(), 1);
+    assert!(stderr.contains("A.txt") && stderr.contains("dir/./b.txt"));
+}
+
+#[test]
+fn forced_create_removes_only_stale_chunks_in_sorted_layout() {
+    let tmp = common::Temp::new();
+    let input = tmp.0.join("input");
+    fs::create_dir(&input).unwrap();
+    for name in ["e", "c", "a", "d", "b"] {
+        fs::write(input.join(name), name.repeat(4)).unwrap();
+    }
+    let path = tmp.0.join("pak66_dir.vpk");
+    let exe = env!("CARGO_BIN_EXE_minify-vpk");
+    let create = || {
+        std::process::Command::new(exe)
+            .arg("create")
+            .arg(&input)
+            .arg(&path)
+            .args(["--chunk-size", "4", "--force"])
+            .output()
+            .unwrap()
+    };
+    assert!(create().status.success());
+    let pak = Pak::open(&path).unwrap();
+    for (index, name) in ["a", "b", "c", "d", "e"].iter().enumerate() {
+        let entry = pak.entries().find(|e| e.path == *name).unwrap();
+        assert_eq!(usize::from(entry.archive_index), index);
+        assert_eq!(entry.offset, 0);
+        assert_eq!(
+            fs::metadata(tmp.0.join(format!("pak66_{index:03}.vpk")))
+                .unwrap()
+                .len(),
+            4
+        );
+    }
+    fs::write(tmp.0.join("pak66_notes.vpk"), b"keep").unwrap();
+    fs::write(tmp.0.join("other_004.vpk"), b"keep").unwrap();
+    fs::remove_file(input.join("d")).unwrap();
+    fs::remove_file(input.join("e")).unwrap();
+    assert!(create().status.success());
+    let pak = Pak::open(&path).unwrap();
+    pak.verify_self_hashes().unwrap();
+    assert_eq!(pak.entries().count(), 3);
+    assert!(!tmp.0.join("pak66_003.vpk").exists());
+    assert!(!tmp.0.join("pak66_004.vpk").exists());
+    assert!(tmp.0.join("pak66_notes.vpk").exists());
+    assert!(tmp.0.join("other_004.vpk").exists());
+    assert!(!std::process::Command::new(exe)
+        .arg("create")
+        .arg(&input)
+        .arg(&path)
+        .args(["--chunk-size", "4"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+}
+
+#[test]
+fn failed_forced_build_keeps_previous_archive() {
+    let tmp = common::Temp::new();
+    let path = tmp.0.join("pak_dir.vpk");
+    let mut original = PakBuilder::new();
+    original.add_bytes("old.txt", b"old").unwrap();
+    original.write(&path, Some(3)).unwrap();
+    let mut replacement = PakBuilder::new();
+    replacement.add_bytes("too-large.txt", b"1234").unwrap();
+    assert!(replacement.write_with_force(&path, Some(3), true).is_err());
+    let pak = Pak::open(&path).unwrap();
+    pak.verify_self_hashes().unwrap();
+    let mut data = Vec::new();
+    pak.read_entry("old.txt", &mut data).unwrap();
+    assert_eq!(data, b"old");
+    assert!(tmp.0.join("pak_000.vpk").exists());
+}
+
+#[test]
+fn chunk_offsets_follow_path_order_across_extensions() {
+    let tmp = common::Temp::new();
+    let path = tmp.0.join("ordered_dir.vpk");
+    let mut builder = PakBuilder::new();
+    for (name, data) in [
+        ("z.bin", b"zz"),
+        ("b.txt", b"bb"),
+        ("a.bin", b"aa"),
+        ("c.bin", b"cc"),
+    ] {
+        builder.add_bytes(name, data).unwrap();
+    }
+    builder.write(&path, Some(4)).unwrap();
+    let pak = Pak::open(path).unwrap();
+    for (name, index, offset) in [
+        ("a.bin", 0, 0),
+        ("b.txt", 0, 2),
+        ("c.bin", 1, 0),
+        ("z.bin", 1, 2),
+    ] {
+        let entry = pak.entries().find(|e| e.path == name).unwrap();
+        assert_eq!((entry.archive_index, entry.offset), (index, offset));
+    }
+    for index in 0..2 {
+        assert_eq!(
+            fs::metadata(tmp.0.join(format!("ordered_{index:03}.vpk")))
+                .unwrap()
+                .len(),
+            4
+        );
+    }
+}

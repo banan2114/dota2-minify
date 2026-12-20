@@ -534,6 +534,88 @@ impl PakBuilder {
         Ok(())
     }
 
+    /// With force, build in a sibling directory before replacing the output family.
+    pub fn write_with_force(
+        &self,
+        path: impl AsRef<Path>,
+        chunk_size: Option<u64>,
+        force: bool,
+    ) -> Result<()> {
+        let path = path.as_ref();
+        if !force {
+            return self.write(path, chunk_size);
+        }
+        let filename = path
+            .file_name()
+            .ok_or_else(|| invalid("invalid output filename"))?;
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| invalid("invalid output filename"))?;
+        let prefix = format!("{}_", stem.strip_suffix("_dir").unwrap_or(stem));
+        let parent = path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let mut old_chunks = Vec::new();
+        for item in fs::read_dir(parent)? {
+            let item = item?;
+            let name = item.file_name();
+            let Some(name) = name.to_str() else { continue };
+            let Some(number) = name
+                .strip_prefix(&prefix)
+                .and_then(|s| s.strip_suffix(".vpk"))
+            else {
+                continue;
+            };
+            let Ok(index) = number.parse::<u16>() else {
+                continue;
+            };
+            if index < DIR && number == format!("{index:03}") {
+                require_regular_or_missing(&item.path())?;
+                old_chunks.push(item.path());
+            }
+        }
+        require_regular_or_missing(path)?;
+        let stage = loop {
+            let id = TEMP_ID.fetch_add(1, Ordering::Relaxed);
+            let candidate = parent.join(format!(".minify-vpk-stage-{}-{id}", std::process::id()));
+            match fs::create_dir(&candidate) {
+                Ok(()) => break candidate,
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let result = (|| -> Result<()> {
+            let staged_dir = stage.join(filename);
+            self.write(&staged_dir, chunk_size)?;
+            let mut chunks = Vec::new();
+            for item in fs::read_dir(&stage)? {
+                let item = item?;
+                if item.file_name() != filename {
+                    chunks.push((item.path(), parent.join(item.file_name())));
+                }
+            }
+            for (_, dest) in &chunks {
+                require_regular_or_missing(dest)?;
+            }
+            let new_chunks: BTreeSet<_> = chunks.iter().map(|(_, dest)| dest.clone()).collect();
+            // Publish the directory file last, once all new chunks are in place.
+            for (source, dest) in chunks {
+                fs::rename(source, dest)?;
+            }
+            fs::rename(staged_dir, path)?;
+            for old in old_chunks {
+                if !new_chunks.contains(&old) {
+                    fs::remove_file(old)?;
+                }
+            }
+            Ok(())
+        })();
+        let _ = fs::remove_dir_all(&stage);
+        result
+    }
+
     /// Write a v2 archive. Output files must not already exist.
     pub fn write(&self, path: impl AsRef<Path>, chunk_size: Option<u64>) -> Result<()> {
         let path = path.as_ref();
@@ -684,6 +766,17 @@ impl PakBuilder {
             }
         }
         result
+    }
+}
+
+fn require_regular_or_missing(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() || !meta.is_file() => {
+            Err(invalid("output is not a regular file"))
+        }
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
     }
 }
 

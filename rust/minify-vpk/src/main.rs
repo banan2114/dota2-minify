@@ -1,4 +1,5 @@
 use minify_vpk::{Error, Pak, PakBuilder, Result};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -54,6 +55,72 @@ fn collect(builder: &mut PakBuilder, root: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn extract(path: &str, dir: &str, mut options: &[&str]) -> Result<()> {
+    let mut force = false;
+    let mut only = BTreeSet::new();
+    while let Some((option, rest)) = options.split_first() {
+        options = rest;
+        match *option {
+            "--force" if !force => force = true,
+            "--only" => {
+                let (name, rest) = options
+                    .split_first()
+                    .ok_or_else(|| invalid("--only requires a path"))?;
+                only.insert(*name);
+                options = rest;
+            }
+            _ => return Err(invalid("invalid extract option")),
+        }
+    }
+    if !only.is_empty() {
+        let pak = Pak::open(path)?;
+        let available: BTreeSet<_> = pak.entries().map(|e| e.path.as_str()).collect();
+        let missing: Vec<_> = only
+            .difference(&available)
+            .map(|name| json_string(name))
+            .collect();
+        if !missing.is_empty() {
+            return Err(Error::Invalid(format!(
+                "missing entries: {}",
+                missing.join(", ")
+            )));
+        }
+    }
+    Pak::extract_all_with_force(
+        path,
+        dir,
+        |name| only.is_empty() || only.contains(name),
+        force,
+    )?;
+    Ok(())
+}
+
+fn create(dir: &str, path: &str, mut options: &[&str]) -> Result<()> {
+    let mut force = false;
+    let mut chunk = None;
+    while let Some((option, rest)) = options.split_first() {
+        options = rest;
+        match *option {
+            "--force" if !force => force = true,
+            "--chunk-size" if chunk.is_none() => {
+                let (size, rest) = options
+                    .split_first()
+                    .ok_or_else(|| invalid("--chunk-size requires bytes"))?;
+                chunk = Some(
+                    size.parse::<u64>()
+                        .map_err(|_| invalid("invalid chunk size"))?,
+                );
+                options = rest;
+            }
+            _ => return Err(invalid("invalid create option")),
+        }
+    }
+    let root = Path::new(dir);
+    let mut builder = PakBuilder::new();
+    collect(&mut builder, root, root)?;
+    builder.write_with_force(path, chunk, force)
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
@@ -80,20 +147,9 @@ fn run() -> Result<()> {
             }
             out.flush()?;
         }
-        ["extract", path, dir] => { Pak::extract_all(path, dir, |_| true)?; }
-        ["extract", path, dir, "--force"] => {
-            Pak::extract_all_with_force(path, dir, |_| true, true)?;
-        }
-        ["create", dir, path] | ["create", dir, path, "--chunk-size", _] => {
-            let chunk = if args.len() == 5 {
-                Some(args[4].parse::<u64>().map_err(|_| invalid("invalid chunk size"))?)
-            } else { None };
-            let root = Path::new(dir);
-            let mut builder = PakBuilder::new();
-            collect(&mut builder, root, root)?;
-            builder.write(path, chunk)?;
-        }
-        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--force] | create <dir> <out.vpk> [--chunk-size <bytes>]")),
+        ["extract", path, dir, options @ ..] => extract(path, dir, options)?,
+        ["create", dir, path, options @ ..] => create(dir, path, options)?,
+        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--only <path>]... [--force] | create <dir> <out.vpk> [--chunk-size <bytes>] [--force]")),
     }
     Ok(())
 }

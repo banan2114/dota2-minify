@@ -99,3 +99,46 @@ def test_chunked_packages_interoperate(tmp_path):
 
     opened = vpk.open(str(pak))
     assert {name: opened[name].read() for name in opened} == files
+
+
+def test_extracts_only_the_requested_entries(tmp_path):
+    pak, files = _python_pak(tmp_path)
+    target = tmp_path / "selected"
+
+    result = _run("extract", str(pak), str(target), "--only", "a/b.txt")
+
+    assert result.returncode == 0, result.stderr
+    assert (target / "a/b.txt").read_bytes() == files["a/b.txt"]
+    assert not (target / "c/d/e.bin").exists()
+    assert not (target / "empty.dat").exists()
+
+
+def test_extraction_rejects_paths_the_package_does_not_have(tmp_path):
+    pak, _ = _python_pak(tmp_path)
+    target = tmp_path / "selected"
+
+    result = _run("extract", str(pak), str(target), "--only", "a/b.txt", "--only", "nope.bin")
+
+    assert result.returncode != 0
+    assert "nope.bin" in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert not target.exists()
+
+
+def test_forced_create_replaces_a_previous_archive(tmp_path):
+    source = tmp_path / "tree"
+    files = _write_tree(source)
+    pak = tmp_path / "chunked_dir.vpk"
+
+    assert _run("create", str(source), str(pak), "--chunk-size", "16").returncode == 0
+    assert (tmp_path / "chunked_001.vpk").exists()
+
+    # The second build fits everything into a single chunk, so the stale second
+    # chunk has to go away with it.
+    result = _run("create", str(source), str(pak), "--chunk-size", "32", "--force")
+    assert result.returncode == 0, result.stderr
+    assert not (tmp_path / "chunked_001.vpk").exists()
+
+    opened = vpk.open(str(pak))
+    assert {name: opened[name].read() for name in opened} == files
+    assert opened.verify()
