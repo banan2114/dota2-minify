@@ -138,3 +138,49 @@ def test_the_retry_runs_a_visible_setup(stage):
 
     assert wait_for(result_of(log_file))
     assert update.setup_exit_code(log_file) == 0
+
+
+@WINDOWS_ONLY
+def test_the_script_runs_when_it_is_run_directly(stage):
+    """No detaching here: the same script, run in front of the test.
+
+    If this passes and the detached one does not, the problem is the hand-off. If both
+    fail, it is the script - and the message carries everything needed to tell which,
+    because the only readable part of a Windows CI run is an annotation.
+    """
+    script = stage["dir"] / "direct.cmd"
+    script.write_text(update.restart_script(wait_seconds=4, settle_seconds=1), encoding="ascii", newline="")
+    log_file = str(stage["logs"] / "update_direct.log")
+    stage["logs"].mkdir(exist_ok=True)
+    environment = dict(os.environ)
+    environment.update(
+        MINIFY_UPDATE_INSTALLER=str(stage["installer"]),
+        MINIFY_UPDATE_APP=str(stage["app"]),
+        MINIFY_UPDATE_LOG=log_file,
+        MINIFY_UPDATE_RESULT=log_file[:-4] + ".result",
+        MINIFY_UPDATE_DIR=str(stage["dir"]),
+    )
+    completed = subprocess.run(
+        [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(script)],
+        env=environment,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=120,
+    )
+    result = Path(log_file[:-4] + ".result")
+    everything = " | ".join(
+        [
+            f"script={script}",
+            f"returncode={completed.returncode}",
+            f"stderr={completed.stderr!r}",
+            f"result_file={result}",
+            f"result={result.read_text(encoding='ascii') if result.exists() else 'MISSING'}",
+            f"installed={(stage['dir'] / 'installed.txt').exists()}",
+            f"relaunched={(stage['dir'] / 'relaunched.txt').exists()}",
+            f"dir={sorted(os.listdir(stage['dir']))}",
+            "script_text=" + repr(update.restart_script(wait_seconds=4, settle_seconds=1)),
+        ]
+    )
+    assert result.exists() and "exit=" in result.read_text(encoding="ascii"), everything
