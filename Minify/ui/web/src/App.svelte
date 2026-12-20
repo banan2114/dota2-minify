@@ -28,6 +28,8 @@
   const dismissedDownloads = new Set<string>();
   let logs: Array<{ text: string; type: string; timestamp?: string }> = [];
   let isPatching = false;
+  let cancelRequested = false;
+  let runningJob = "patch";
   let autoScroll = true;
   let showUninstallModal = false;
   let pendingAnnouncements: Announcement[] = [];
@@ -309,8 +311,12 @@
       logs = [...logs, logEntry];
     };
 
-    window.onPatchStatusChange = (status: boolean) => {
+    window.onPatchStatusChange = (status: boolean, job?: string) => {
       isPatching = status;
+      runningJob = job || "patch";
+      if (!status) {
+        cancelRequested = false;
+      }
       if (!status) {
         loadPatchStatus(true);
       }
@@ -368,6 +374,20 @@
           timestamp: getCurrentTime(),
         },
       ];
+    }
+  }
+
+  async function cancelPatch() {
+    if (!isPatching || cancelRequested) return;
+    cancelRequested = true;
+    try {
+      const result = await window.pywebview?.api?.cancel_patch();
+      if (result && result.status !== "cancelling") {
+        cancelRequested = false;
+      }
+    } catch (err) {
+      cancelRequested = false;
+      console.error("Error cancelling the patch:", err);
     }
   }
 
@@ -590,11 +610,14 @@
   <Header
     {activeTab}
     {isPatching}
+    cancelRequested={isPatching && runningJob === "patch" && cancelRequested}
+    canCancel={runningJob === "patch"}
     {pluginTabs}
     showWorkshopToolsButton={isWorkshopInstalled === false}
     onWorkshopToolsClick={handleWorkshopToolsClick}
     onTabChange={changeTab}
     onPatch={handlePatch}
+    onCancelPatch={cancelPatch}
     onUninstallClick={() => (showUninstallModal = true)}
     onShutdown={shutdownHost}
     onCreateDebugZip={handleCreateDebugZip}

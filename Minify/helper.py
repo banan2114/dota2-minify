@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import vpk
-from core import base, config, constants, fs, log, mods_shared, output, timing, utils
+from core import base, cancel, config, constants, fs, log, mods_shared, output, timing, utils
 from patch import manifest_utils, validators
 
 compiler_filepicker_path = ""
@@ -48,7 +48,7 @@ def compile():
         if not base.is_win:
             command.insert(0, "wine")
 
-        rescomp = subprocess.run(
+        rescomp = cancel.run(
             command,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

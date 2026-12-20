@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "../i18n";
-  import { Bug, Folder, Hammer, HelpCircle, Power } from "lucide-svelte";
+  import { Bug, Folder, Hammer, HelpCircle, Power, Square } from "lucide-svelte";
   import ghIcon from "../../assets/github.svg";
   import wikiIcon from "../../assets/wiki.ico";
   import discordIcon from "../../assets/discord.svg";
@@ -9,11 +9,14 @@
 
   export let activeTab: string;
   export let isPatching: boolean;
+  export let cancelRequested: boolean = false;
+  export let canCancel: boolean = true;
   export let pluginTabs: Array<{ id: string; name: string }> = [];
   export let showWorkshopToolsButton: boolean = false;
 
   export let onTabChange: (tab: string) => void;
   export let onPatch: () => void;
+  export let onCancelPatch: () => void;
   export let onUninstallClick: () => void;
   export let onWorkshopToolsClick: () => void;
   export let onShutdown: () => void;
@@ -160,9 +163,16 @@
     <button class="uninstall-btn" on:click={onUninstallClick} disabled={isPatching}>
       {$t("button_uninstall")}
     </button>
-    <button class="patch-btn" on:click={onPatch} disabled={isPatching}>
-      {isPatching ? $t("button_patching") : $t("button_patch")}
-    </button>
+    {#if isPatching && canCancel}
+      <button class="stop-btn" type="button" on:click={onCancelPatch} disabled={cancelRequested}>
+        <span class="stop-icon"><Square size={12} /></span>
+        {cancelRequested ? $t("button_stopping") : $t("button_stop")}
+      </button>
+    {:else}
+      <button class="patch-btn" type="button" on:click={onPatch}>
+        {$t("button_patch")}
+      </button>
+    {/if}
   </div>
 </header>
 
@@ -272,7 +282,8 @@
   }
 
   .uninstall-btn,
-  .patch-btn {
+  .patch-btn,
+  .stop-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -290,14 +301,32 @@
   }
 
   .uninstall-btn:hover,
-  .patch-btn:hover {
+  .patch-btn:hover,
+  .stop-btn:hover {
     background: var(--btn-hover-bg);
     border-color: var(--btn-hover-border);
   }
 
   .uninstall-btn:active,
-  .patch-btn:active {
+  .patch-btn:active,
+  .stop-btn:active {
     background: var(--btn-active-bg);
     color: var(--btn-active-text);
+  }
+
+  .stop-btn {
+    gap: 6px;
+    color: var(--log-warning);
+    border-color: var(--log-warning);
+  }
+
+  .stop-btn:disabled {
+    cursor: default;
+    opacity: 0.7;
+  }
+
+  .stop-icon {
+    display: inline-flex;
+    align-items: center;
   }
 </style>

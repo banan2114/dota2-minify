@@ -5,7 +5,7 @@ import time
 from typing import Any, Dict, List
 
 import patch
-from core import base, output, timing
+from core import base, cancel, output, timing
 from patch import status as patch_status
 
 
@@ -13,6 +13,7 @@ class PatchService:
     def __init__(self) -> None:
         self._window: Any = None
         self._is_patching: bool = False
+        self._job: str = ""
         self._logs: List[Dict[str, Any]] = []
         self._downloads: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
@@ -27,6 +28,17 @@ class PatchService:
 
     def set_window(self, window: Any) -> None:
         self._window = window
+
+    def _broadcast_busy(self, busy: bool) -> None:
+        if not self._window:
+            return
+        job = json.dumps(self._job)
+        try:
+            self._window.evaluate_js(
+                f"window.onPatchStatusChange && window.onPatchStatusChange({str(busy).lower()}, {job});"
+            )
+        except Exception:
+            pass
 
     def _on_download_progress(self, data: Dict[str, Any]) -> None:
         with self._lock:
@@ -73,11 +85,8 @@ class PatchService:
             return {"status": "already_running"}
 
         self._is_patching = True
-        if self._window:
-            try:
-                self._window.evaluate_js("window.onPatchStatusChange && window.onPatchStatusChange(true);")
-            except Exception:
-                pass
+        self._job = "patch"
+        self._broadcast_busy(True)
 
         def run_patch_thread() -> None:
             timing.reset()
@@ -88,11 +97,8 @@ class PatchService:
                     output.add_text(line)
                 patch_status.invalidate()
                 self._is_patching = False
-                if self._window:
-                    try:
-                        self._window.evaluate_js("window.onPatchStatusChange && window.onPatchStatusChange(false);")
-                    except Exception:
-                        pass
+                self._job = ""
+                self._broadcast_busy(False)
 
         threading.Thread(target=run_patch_thread, daemon=True).start()
         return {"status": "started"}
@@ -102,11 +108,8 @@ class PatchService:
             return {"status": "already_running"}
 
         self._is_patching = True
-        if self._window:
-            try:
-                self._window.evaluate_js("window.onPatchStatusChange && window.onPatchStatusChange(true);")
-            except Exception:
-                pass
+        self._job = "uninstall"
+        self._broadcast_busy(True)
 
         def run_uninstall_thread() -> None:
             try:
@@ -117,14 +120,22 @@ class PatchService:
             finally:
                 patch_status.invalidate()
                 self._is_patching = False
-                if self._window:
-                    try:
-                        self._window.evaluate_js("window.onPatchStatusChange && window.onPatchStatusChange(false);")
-                    except Exception:
-                        pass
+                self._job = ""
+                self._broadcast_busy(False)
 
         threading.Thread(target=run_uninstall_thread, daemon=True).start()
         return {"status": "started"}
+
+    def cancel_patch(self) -> Dict[str, Any]:
+        if not self._is_patching:
+            return {"status": "not_running"}
+        if self._job != "patch":
+            # Uninstall deletes files; stopping it halfway would leave a worse mess
+            # than letting it finish, so the interface does not offer a stop for it.
+            return {"status": "not_cancellable"}
+        cancel.request()
+        output.add_text("&cancelling_terminal", msg_type="warning")
+        return {"status": "cancelling"}
 
     def is_patching(self) -> bool:
         return self._is_patching

@@ -46,6 +46,9 @@ class Api:
     def start_patch(self) -> Dict[str, Any]:
         return self.patch_service.start_patch()
 
+    def cancel_patch(self) -> Dict[str, Any]:
+        return self.patch_service.cancel_patch()
+
     def start_uninstall(self, remove_everything: bool = False) -> Dict[str, Any]:
         return self.patch_service.start_uninstall(remove_everything)
 

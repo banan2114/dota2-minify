@@ -67,6 +67,7 @@ declare global {
         set_game_language: (lang: string) => Promise<boolean>;
         set_mods: (data: Record<string, boolean>) => Promise<boolean>;
         start_patch: () => Promise<{ status: string }>;
+        cancel_patch: () => Promise<{ status: string }>;
         start_uninstall: (remove_everything?: boolean) => Promise<{ status: string }>;
         open_url?: (url: string) => Promise<void> | void;
         shutdown_host?: () => Promise<boolean>;
@@ -131,7 +132,7 @@ declare global {
       };
     };
     onLogReceived?: (logEntry: { text: string; type: string; timestamp?: string }) => void;
-    onPatchStatusChange?: (status: boolean) => void;
+    onPatchStatusChange?: (status: boolean, job?: string) => void;
     onDownloadProgress?: (data: {
       id: string;
       name: string;
