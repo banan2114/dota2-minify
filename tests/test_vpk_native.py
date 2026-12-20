@@ -19,6 +19,11 @@ needs_binary = pytest.mark.skipif(
 )
 
 
+def _extracted_lines(add_text):
+    """The UI log lines for extracted files, without the warnings logged next to them."""
+    return [call.args[1] for call in add_text.call_args_list if call.args[0] == "&extracting_terminal"]
+
+
 def _package(tmp_path):
     source = tmp_path / "source"
     (source / "sub").mkdir(parents=True)
@@ -88,7 +93,7 @@ def test_vpk_utils_extract_uses_the_helper_and_keeps_the_ui_log(tmp_path):
 
     assert (target / "a.txt").read_bytes() == b"hello minify\n"
     assert (target / "sub" / "b.bin").read_bytes() == b"BINARY\x00\x01\x02"
-    assert add_text.call_count == 2
+    assert _extracted_lines(add_text) == ["a.txt", "sub/b.bin"]
 
 
 @needs_binary
@@ -100,9 +105,9 @@ def test_vpk_utils_extract_falls_back_when_the_helper_refuses(tmp_path):
     with mock_patch("patch.vpk_utils.output.add_text") as add_text:
         vpk_utils.extract(opened, ["a.txt", "missing.txt"], str(target))
 
-    # The Python reader skips the entry that is not in the archive and warns about it.
+    # The Python reader extracts what exists, warns about the rest and writes nothing else.
     assert (target / "a.txt").read_bytes() == b"hello minify\n"
-    assert add_text.call_count == 1
+    assert _extracted_lines(add_text) == ["a.txt"]
 
 
 @needs_binary
@@ -117,4 +122,4 @@ def test_vpk_utils_extract_leaves_existing_files_alone(tmp_path):
         vpk_utils.extract(opened, ["a.txt"], str(target))
 
     assert (target / "a.txt").read_bytes() == b"local"
-    assert add_text.call_count == 0
+    assert _extracted_lines(add_text) == []
