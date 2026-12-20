@@ -275,14 +275,15 @@ def download_file(
     return False
 
 
-def _is_safe_archive_member(base_dir: str, member_name: str) -> bool:
-    """Returns False for archive entries that would end up outside `base_dir`."""
-    try:
-        target = os.path.abspath(os.path.join(base_dir, member_name))
-        return os.path.commonpath([base_dir, target]) == base_dir
-    except ValueError:
-        # Absolute entry on another drive (Windows) or an unresolvable name.
-        return False
+def _zip_members_need_sanitizing(zip_ref: zipfile.ZipFile) -> bool:
+    """True when an entry carries an absolute path or a `..` component."""
+    for member in zip_ref.infolist():
+        name = member.filename
+        if name.startswith(("/", "\\")) or ".." in name.replace("\\", "/").split("/"):
+            return True
+        if len(name) > 1 and name[1] == ":":
+            return True
+    return False
 
 
 def extract_archive(archive_path: str, extract_dir: str = ".", target_file: Optional[str] = None) -> bool:
@@ -291,53 +292,36 @@ def extract_archive(archive_path: str, extract_dir: str = ".", target_file: Opti
     If target_file is provided, extracts only that file (or directory structure leading to it).
     """
 
-    # Callers treat True as "the archive is fully on disk" (e.g. a plugin replaces the
-    # installed mod with the extracted folder), so a partial extraction must not pass.
-    skipped = 0
     try:
         if archive_path.endswith(".zip"):
             with zipfile.ZipFile(archive_path) as zip_ref:
+                # `ZipFile.extract` strips drive letters, leading slashes and `..`
+                # components, so entries cannot land outside `extract_dir`; the archive is
+                # still extracted in full instead of being refused entry by entry.
+                if _zip_members_need_sanitizing(zip_ref):
+                    output.add_text(
+                        "Archive contains entries with absolute paths or `..`; they are extracted inside the "
+                        "target folder",
+                        msg_type="warning",
+                    )
                 if target_file:
                     zip_ref.extract(target_file, path=extract_dir)
                 else:
-                    extract_dir_abs = os.path.abspath(extract_dir)
-                    for member in zip_ref.infolist():
-                        if not _is_safe_archive_member(extract_dir_abs, member.filename):
-                            output.add_text(f"Skipped unsafe archive entry: {member.filename}", msg_type="warning")
-                            skipped += 1
-                            continue
-                        zip_ref.extract(member, path=extract_dir)
+                    zip_ref.extractall(extract_dir)
         elif archive_path.endswith((".tar.gz", ".tgz")):
             with tarfile.open(archive_path, "r:gz") as tar:
-                extract_dir_abs = os.path.abspath(extract_dir)
-                safe_members = []
-                for member in tar.getmembers():
-                    if _is_safe_archive_member(extract_dir_abs, member.name):
-                        safe_members.append(member)
-                    else:
-                        output.add_text(f"Skipped unsafe archive entry: {member.name}", msg_type="warning")
-                        skipped += 1
-
+                # The `data` filter rejects members that would escape the destination or
+                # install devices/special files; a rejection surfaces as a failed
+                # extraction instead of a half-unpacked folder.
                 if target_file:
                     try:
-                        member = tar.getmember(target_file)
-                        if member in safe_members:
-                            if hasattr(tarfile, "data_filter"):
-                                tar.extract(member, path=extract_dir, filter="data")
-                            else:
-                                tar.extract(member, path=extract_dir)
+                        tar.extract(tar.getmember(target_file), path=extract_dir, filter="data")
                     except KeyError:
                         pass
                 else:
-                    if hasattr(tarfile, "data_filter"):
-                        tar.extractall(path=extract_dir, members=safe_members, filter="data")
-                    else:
-                        tar.extractall(path=extract_dir, members=safe_members)
+                    tar.extractall(path=extract_dir, filter="data")
         else:
             output.add_text(f"Unsupported archive format: {archive_path}", msg_type="error")
-            return False
-        if skipped:
-            output.add_text(f"Extraction incomplete: {skipped} archive entry/entries were refused", msg_type="error")
             return False
         return True
     except Exception as e:

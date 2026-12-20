@@ -122,7 +122,8 @@ if (cachedData && now - cachedData.timestamp < 60000) {
               (item) =>
                 item.type === "dir" &&
                 item.name !== "#base" &&
-                item.name !== "User Styles",
+                // Shipped scratch folder for user styling, not a mod of its own.
+                item.name !== "Random Tweaks",
             )
             .map((item) => item.name);
 

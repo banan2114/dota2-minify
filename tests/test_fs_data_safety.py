@@ -65,11 +65,12 @@ def test_extract_archive_skips_entries_outside_the_target(tmp_path):
     extract_dir = tmp_path / "out"
     extract_dir.mkdir()
 
-    # The safe entries are still extracted, but a partial result must not be reported as
-    # success: callers replace an installed mod with whatever lands on disk.
-    assert fs.extract_archive(str(archive), str(extract_dir)) is False
+    # `zipfile` sanitizes the traversal entry, so the archive is extracted in full and
+    # nothing lands outside the target folder.
+    assert fs.extract_archive(str(archive), str(extract_dir)) is True
     assert (extract_dir / "nested" / "ok.txt").read_text() == "ok"
     assert not (tmp_path / "escaped.txt").exists()
+    assert (extract_dir / "escaped.txt").read_text() == "nope"
 
 
 def test_restore_directory_keeps_backup_when_copy_fails(tmp_path, monkeypatch):
