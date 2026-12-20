@@ -174,9 +174,10 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 except Exception:
                     log.write_warning("&failed_merge_mod", mod_name)
 
-        for plugin in registry.get_plugins():
-            if hasattr(plugin, "on_pre_build"):
-                plugin.on_pre_build(mod_list)
+        with timing.phase("plugins pre-build"):
+            for plugin in registry.get_plugins():
+                if hasattr(plugin, "on_pre_build"):
+                    plugin.on_pre_build(mod_list)
 
         game_contents_file_init = False
         for folder in mod_list:
@@ -360,9 +361,10 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # ---------------------------------- STEP 4 ---------------------------------- #
         # ------------------------ Run Plugin Override Hooks ------------------------- #
         # ---------------------------------------------------------------------------- #
-        for plugin in registry.get_plugins():
-            if hasattr(plugin, "on_post_build"):
-                plugin.on_post_build(mod_list)
+        with timing.phase("plugins post-build"):
+            for plugin in registry.get_plugins():
+                if hasattr(plugin, "on_post_build"):
+                    plugin.on_post_build(mod_list)
 
         # ---------------------------------- STEP 5 ---------------------------------- #
         # -------- Create VPK from game folder and save into Minify directory -------- #

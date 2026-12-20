@@ -117,3 +117,19 @@ def test_the_report_names_the_time_it_did_not_measure():
     report = timing.as_report()
 
     assert any(line.startswith("not measured: 3.0s (75%)") for line in report)
+
+
+def test_a_phase_inside_a_phase_is_a_breakdown_of_it():
+    """Plugin hooks run inside the patch, so their time belongs under the hook phase."""
+    timing.reset()
+    with timing.phase("plugins pre-build"):
+        with timing.phase("vpk dump"):
+            pass
+        timing.record("vpk open", 1.0)
+
+    report = timing.as_report()
+
+    assert report[0].startswith("plugins pre-build: ")
+    assert any(line.startswith("  -> vpk dump:") for line in report)
+    assert any(line.startswith("  -> vpk open: 1.0s") for line in report)
+    assert not any(line.startswith("vpk dump:") for line in report)

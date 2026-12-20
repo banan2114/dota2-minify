@@ -12,6 +12,7 @@ _totals: dict[str, float] = {}
 _counts: dict[str, int] = {}
 _children: dict[str, dict[str, float]] = {}
 _child_counts: dict[str, dict[str, int]] = {}
+_active: list[str] = []
 _started: float | None = None
 
 
@@ -22,17 +23,21 @@ def reset() -> None:
     _counts.clear()
     _children.clear()
     _child_counts.clear()
+    _active.clear()
     _started = time.perf_counter()
 
 
 def record(name: str, seconds: float, parent: str | None = None) -> None:
     """Adds a phase to the report.
 
-    A phase that is already inside another measured phase passes `parent`: the time is
-    then reported as a breakdown of that phase instead of being added to the total a
-    second time (the Rust helper runs inside "vpk pack", for instance).
+    A phase that is already inside another measured phase passes `parent` (or simply runs
+    inside a `with phase(...)` block): the time is then reported as a breakdown of that
+    phase instead of being added to the total a second time (the Rust helper runs inside
+    "vpk pack", for instance).
     """
     seconds = max(seconds, 0.0)
+    if parent is None and _active:
+        parent = _active[-1]
     if parent:
         bucket = _children.setdefault(parent, {})
         bucket[name] = bucket.get(name, 0.0) + seconds
@@ -50,10 +55,14 @@ class _Phase:
 
     def __enter__(self):
         self.started = time.perf_counter()
+        _active.append(self.name)
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> bool:
-        record(self.name, time.perf_counter() - self.started)
+        seconds = time.perf_counter() - self.started
+        if _active and _active[-1] == self.name:
+            _active.pop()
+        record(self.name, seconds)
         return False
 
 
