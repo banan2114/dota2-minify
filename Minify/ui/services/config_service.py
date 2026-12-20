@@ -10,6 +10,9 @@ class ConfigService:
     def get_available_languages(self) -> List[str]:
         return localization.get_available() or ["en"]
 
+    def get_language_choices(self) -> List[Dict[str, str]]:
+        return localization.get_language_choices() or [{"value": "en", "label": "English"}]
+
     def is_debug_env(self) -> bool:
         return bool(config.get("debug_env"))
 
@@ -228,7 +231,7 @@ class ConfigService:
                 elif parsed["key"] == "theme":
                     parsed["items"] = self.get_available_themes()
                 elif parsed["key"] == "locale":
-                    parsed["items"] = self.get_available_languages()
+                    parsed["items"] = self.get_language_choices()
                 elif parsed["key"] == "output_locale":
                     parsed["items"] = self.get_available_game_languages()
 

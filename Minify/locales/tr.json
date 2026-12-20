@@ -116,5 +116,20 @@
   "banner_patch_outdated_title": "Dota 2 güncellendi",
   "banner_patch_outdated_text": "Güncelleme yamalı dosyaları değiştirdiği için modlar oyunda yok",
   "conflicts_badge_hint": "Bu mod etkin başka bir modla çakışıyor",
-  "conflicts_hint": "birini kapat - ikisi açıkken yamalama başlamaz."
+  "conflicts_hint": "birini kapat - ikisi açıkken yamalama başlamaz.",
+  "button_import": "İçe aktar",
+  "button_discard": "Vazgeç",
+  "error_wine_not_found_terminal": "Windows dışı sistemlerde resourcecompiler'ı çalıştırmak için Wine gerekir, ancak PATH üzerinde bulunamadı.",
+  "info_apply_for_all": "Steam kullanıcı dosyalarındaki her değişikliği makinedeki tüm kullanıcılara uygular. Modlar da buna uyar.",
+  "info_d2pfx_auto_refresh_catalogue": "6 saatte bir",
+  "info_fix_options": "Dil parametrelerini seçtiğiniz dile göre ayarlar. Steam'i yeniden başlatabilir.",
+  "info_locale": "Uygulama dili.",
+  "info_non_chunked_vpk": "pakxx_xxx.vpk bölünmesini kapatır ve ~2.2 GB sınırını geri getirir; yalnızca Minify ile workshop tools kullanacaksanız açın.",
+  "info_opt_into_rcs": "Sizi release candidate olan her sürüme günceller; hataları ve düzeltmelerini bekleyin.",
+  "info_opt_out_vpk_metadata": "Minify'ın oluşturduğu paklara eklediği meta verileri kaldırır. Kendi VPK'larınızı oluşturmuyorsanız kapatmayın, normal kaldırma dosyaları algılayamaz.",
+  "info_output_locale": "Bitmiş VPK'nın hangi dilde üretileceği.",
+  "info_patch_on_launch": "Uygulamanın oyunu başlatmadan önce kontroller yapmasını sağlar. İstemci güncellendiyse dosyalar güncel kalsın diye önce yama uygulanır. Modlar kendi prelaunch betiklerini çalıştırır.",
+  "info_steam_id": "Steam kullanıcı dosyası değişikliklerinin hangi kullanıcıya uygulanacağı.",
+  "modal_import_legacy_mods": "Önceki bir kurulumdan eski modlar bulundu. Şimdi içe aktarılsın mı? Taşınmayan girişler silinecek.",
+  "title_import_legacy_mods": "Eski modları içe aktar"
 }

@@ -10,6 +10,15 @@ locale = ""
 localization_dict = {}
 localizations = []
 
+# Native names, so the language picker does not show bare codes like "es".
+LANGUAGE_NAMES = {
+    "en": "English",
+    "es": "Español",
+    "ru": "Русский",
+    "tr": "Türkçe",
+    "uk": "Українська",
+}
+
 
 def _load_dict(locales_dir: str, lang: str = "en") -> dict:
     if not locales_dir or not os.path.isdir(locales_dir):
@@ -80,6 +89,11 @@ def get_available() -> list[str]:
     sorted_langs = sorted(l for l in langs if l != "en")
     localizations = ["en"] + sorted_langs if "en" in langs else sorted_langs
     return localizations
+
+
+def get_language_choices() -> list[dict[str, str]]:
+    """Available languages as picker entries: the code stays the value, the label is native."""
+    return [{"value": lang, "label": LANGUAGE_NAMES.get(lang, lang.upper())} for lang in get_available()]
 
 
 def get_for_locale(lang: str = "en") -> dict:
