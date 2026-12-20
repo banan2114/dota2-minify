@@ -1,4 +1,5 @@
 import type { UpdateInfo } from "./types";
+import { cleanVersion, compareVersions, isReleaseCandidate } from "./version";
 
 // Patched fork build: updates must come from this repository, otherwise the app would
 // offer an upstream release that silently drops the data-safety patch.
@@ -69,40 +70,6 @@ export function pickReleaseAsset(assets: ReleaseAsset[], kind: InstallKind): Rel
   return byPattern(/\.zip$/) ?? anyExe() ?? usable[0];
 }
 
-export function cleanVersion(v: string): string {
-  if (!v) return "";
-  return v.replace(/^(?:minify-?|v)+/i, "").trim();
-}
-
-export function compareVersions(v1: string, v2: string): number {
-  const s1 = cleanVersion(v1);
-  const s2 = cleanVersion(v2);
-
-  const parse = (str: string) => {
-    const [main, ...preParts] = str.split("-");
-    const pre = preParts.join("-");
-    const nums = main.split(".").map((n) => parseInt(n, 10) || 0);
-    return { nums, pre };
-  };
-
-  const p1 = parse(s1);
-  const p2 = parse(s2);
-
-  const len = Math.max(p1.nums.length, p2.nums.length);
-  for (let i = 0; i < len; i++) {
-    const n1 = p1.nums[i] || 0;
-    const n2 = p2.nums[i] || 0;
-    if (n1 > n2) return 1;
-    if (n1 < n2) return -1;
-  }
-
-  if (!p1.pre && p2.pre) return 1;
-  if (p1.pre && !p2.pre) return -1;
-  if (p1.pre && p2.pre) return p1.pre.localeCompare(p2.pre);
-
-  return 0;
-}
-
 export async function getIgnoredUpdate(): Promise<string | null> {
   try {
     const val = await window.pywebview?.api?.get_state?.("ignored_update");
@@ -169,9 +136,12 @@ export async function checkForUpdates(
       const remoteVer = cleanVersion(tag);
       if (!remoteVer) continue;
 
-      const isPre = Boolean(rel.prerelease);
-      const currentIsPre = current.toLowerCase().includes("rc");
-      if (isPre && !optIntoRcs && !currentIsPre) {
+      // Our own builds are published as pre-releases (the tag carries `patched.N`), so
+      // the GitHub flag alone would hide every update from this fork. Only a real
+      // candidate tag - rc, alpha, beta - asks for the opt-in.
+      const isCandidate = Boolean(rel.prerelease) && isReleaseCandidate(tag);
+      const currentIsCandidate = isReleaseCandidate(current);
+      if (isCandidate && !optIntoRcs && !currentIsCandidate) {
         continue;
       }
 
@@ -201,7 +171,7 @@ export async function checkForUpdates(
           releaseUrl: rel.html_url || `${RELEASES_PAGE}/${tag}`,
           downloadUrl: downloadUrl || rel.html_url,
           downloadSha256,
-          isPrerelease: isPre,
+          isPrerelease: Boolean(rel.prerelease),
           publishedAt: rel.published_at,
         };
       }
