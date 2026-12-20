@@ -1,6 +1,5 @@
 """Tests the patch-state reporting that the mods grid banner relies on."""
 
-import sys
 from pathlib import Path
 
 import pytest

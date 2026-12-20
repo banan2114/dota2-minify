@@ -3,7 +3,7 @@ import shutil
 
 import helper
 import vpk
-from core import base, constants, fs, log, mods_shared, output, utils
+from core import base, constants, fs, log, mods_shared, output
 from patch import manifest_utils, vpk_utils
 
 from . import __main__ as plugin_main

@@ -384,7 +384,10 @@ def handle_non_default_path(steam_root):
                 steam_library = config.get("steam_library")
 
             else:
-                sys.exit()
+                # The user declined to pick a folder: stop asking and carry on with what we
+                # have. Ending the process here took the interface down without a word.
+                root.destroy()
+                break
 
             root.destroy()
 

@@ -23,7 +23,7 @@ from patch import (
     remap_processor,
     replacer,
     styling,
-    unins,
+    unins,  # noqa: F401  (reached as patch.unins by the interface and the uninstaller)
     validators,
     vpk_utils,
     xml_utils,

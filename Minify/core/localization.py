@@ -4,7 +4,7 @@ import os
 
 import jsonc
 
-from core import base, config, utils
+from core import base, config, log, utils
 
 locale = ""
 localization_dict = {}
@@ -25,30 +25,30 @@ def _load_dict(locales_dir: str, lang: str = "en") -> dict:
         return {}
     result = {}
     # 1. Base English fallback
-    en_file = os.path.join(locales_dir, "en.json")
-    if os.path.isfile(en_file):
-        try:
-            with utils.open_utf8(en_file) as f:
-                data = jsonc.load(f)
-            if isinstance(data, dict):
-                result.update(data)
-        except Exception:
-            pass
+    result.update(_read_locale_file(os.path.join(locales_dir, "en.json")))
 
     # 2. Overlay target language
     lang = (lang or "en").lower()
     if lang != "en":
-        target_file = os.path.join(locales_dir, f"{lang}.json")
-        if os.path.isfile(target_file):
-            try:
-                with utils.open_utf8(target_file) as f:
-                    data = jsonc.load(f)
-                if isinstance(data, dict):
-                    result.update(data)
-            except Exception:
-                pass
+        result.update(_read_locale_file(os.path.join(locales_dir, f"{lang}.json")))
 
     return result
+
+
+def _read_locale_file(path: str) -> dict:
+    """One locale file, with a broken file reported instead of silently turning English."""
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with utils.open_utf8(path) as file:
+            data = jsonc.load(file)
+    except Exception as error:
+        log.write_warning(f"Could not read the locale file {os.path.basename(path)}: {error}")
+        return {}
+    if not isinstance(data, dict):
+        log.write_warning(f"The locale file {os.path.basename(path)} is not an object of strings.")
+        return {}
+    return data
 
 
 def _merge_plugin_localizations(target_dict: dict, lang: str = "en"):

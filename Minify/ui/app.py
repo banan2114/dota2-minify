@@ -736,6 +736,10 @@ def _stop_local_server(server: ThreadingHTTPServer) -> None:
         serve_thread.join(timeout=5)
 
 
+# The interface sends mod maps and settings; anything larger is not a request we made.
+MAX_REQUEST_BYTES = 1 << 20
+
+
 def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
     def _host_file_urls(value: Any) -> Any:
         if isinstance(value, str) and value.startswith("file://"):
@@ -781,12 +785,32 @@ def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
                 self.directory = base.plugins_dir
             super().do_GET()
 
+        def _origin_is_ours(self) -> bool:
+            """The API starts patches and empties folders: only our own page may call it."""
+            site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+            if site and site not in ("same-origin", "none"):
+                return False
+            origin = self.headers.get("Origin")
+            if origin is None:  # not a browser request, so not a cross-site one
+                return True
+            port = self.server.server_port
+            return origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}")
+
         def do_POST(self) -> None:
             if self.path != "/api":
                 self.send_error(404)
                 return
+            if not self._origin_is_ours():
+                self.send_error(403, "Cross-site requests are not allowed")
+                return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = 0
+            if length > MAX_REQUEST_BYTES:
+                self.send_error(413, "Request too large")
+                return
+            try:
                 request = json.loads(self.rfile.read(length))
                 method_name = request["method"]
                 method = getattr(api, method_name)
@@ -807,7 +831,9 @@ def _start_local_server(directory: str, api: Api) -> ThreadingHTTPServer:
     handler = LocalHandler
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     server.daemon_threads = True
-    serve_thread = threading.Thread(target=server.serve_forever, daemon=False, name="minify-http-server")
+    serve_thread = threading.Thread(
+        target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=False, name="minify-http-server"
+    )
     server._serve_thread = serve_thread
     serve_thread.start()
     return server

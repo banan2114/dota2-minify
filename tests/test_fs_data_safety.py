@@ -1,10 +1,8 @@
 """Tests for filesystem/download/log helpers that used to lose data or leak paths."""
 
 import hashlib
-import io
 import os
 import zipfile
-from pathlib import Path
 
 import pytest
 

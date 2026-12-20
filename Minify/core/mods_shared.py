@@ -1,7 +1,6 @@
 "Shared mod scanning logic"
 
 import os
-import sys
 
 from core import base, config
 
@@ -136,8 +135,20 @@ def scan_mods():
         mod_dependencies_list, \
         mod_conflicts_list
 
-    if not os.path.exists(base.mods_dir):
-        sys.exit()
+    if not os.path.isdir(base.mods_dir):
+        # No mods folder is a normal state (a fresh install, or everything removed): the
+        # answer is "no mods", not the end of the process that asked. `constants` scans at
+        # import time, so exiting here used to take the whole application down with it.
+        for collection in (
+            mods_alphabetical,
+            mods_with_order,
+            visually_unavailable_mods,
+            visually_available_mods,
+            mod_dependencies_list,
+            mod_conflicts_list,
+        ):
+            collection.clear()
+        return
 
     _alphabetical = []
     _with_order = []

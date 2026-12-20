@@ -172,7 +172,7 @@ def setup_system():
     import conditions
     import helper
 
-    from core import localization, log, migrations
+    from core import localization, log, migrations  # noqa: F401  (migrations run on import)
 
     sys.excepthook = log.unhandled_handler()
 

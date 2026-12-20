@@ -100,10 +100,7 @@ def count_enabled_mods() -> int:
     if not os.path.isdir(getattr(base, "mods_dir", "")):
         return 0
     if not mods_shared.mods_with_order:
-        try:
-            mods_shared.scan_mods()
-        except SystemExit:
-            return 0
+        mods_shared.scan_mods()
     return sum(1 for mod in mods_shared.mods_with_order if mods_shared.is_mod_enabled(mod))
 
 
