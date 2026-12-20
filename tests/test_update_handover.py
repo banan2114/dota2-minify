@@ -6,6 +6,10 @@ a process to die, starting the setup, recording what it said and putting the win
 That is where "cmd starts and nothing happens" lives, so it runs for real here: on Windows
 in CI, with an installer that is a stand-in and an app that is a real process named
 Minify.exe.
+
+It goes in through `launch_restart`, the function the app itself calls, and it watches the
+files that come out. Nothing here shares a pipe with the batch file or with the processes
+it starts: a test that holds a handle to a detached console is a step that never finishes.
 """
 
 import os
@@ -21,6 +25,8 @@ from core import update
 
 WINDOWS_ONLY = pytest.mark.skipif(not sys.platform.startswith("win"), reason="the handover is a batch file")
 
+DETACHED = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+
 
 @pytest.fixture
 def stage(tmp_path):
@@ -34,64 +40,64 @@ def stage(tmp_path):
 
     # ping.exe copies itself into a process whose image name is Minify.exe: exactly what
     # `tasklist /FI "IMAGENAME eq Minify.exe"` is looking for.
-    source = Path(os.environ["SystemRoot"]) / "System32" / "ping.exe"
     decoy = tmp_path / "Minify.exe"
-    shutil.copyfile(source, decoy)
+    shutil.copyfile(Path(os.environ["SystemRoot"]) / "System32" / "ping.exe", decoy)
 
-    return {
-        "installer": installer,
-        "app": app,
-        "decoy": decoy,
-        "dir": tmp_path,
-        "log": str(tmp_path / "update.log"),
-        "result": str(tmp_path / "update.result"),
-        "script": tmp_path / "minify-update.cmd",
-    }
+    return {"installer": installer, "app": app, "decoy": decoy, "dir": tmp_path, "logs": tmp_path / "logs"}
 
 
-def run_script(stage, visible=False):
-    stage["script"].write_text(
-        update.restart_script(wait_seconds=10, settle_seconds=1, visible=visible), encoding="ascii", newline=""
+def detached(*command):
+    return subprocess.Popen(
+        [str(part) for part in command],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        creationflags=DETACHED,
     )
-    environment = dict(os.environ)
-    environment["MINIFY_UPDATE_INSTALLER"] = str(stage["installer"])
-    environment["MINIFY_UPDATE_APP"] = str(stage["app"])
-    environment["MINIFY_UPDATE_LOG"] = stage["log"]
-    environment["MINIFY_UPDATE_RESULT"] = stage["result"]
-    environment["MINIFY_UPDATE_DIR"] = str(stage["dir"])
-    started = time.perf_counter()
-    completed = subprocess.run(
-        [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(stage["script"])],
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
+
+
+def hand_over(stage, visible=False):
+    """What the app does before it closes: write the script, start it, forget about it."""
+    return update.launch_restart(
+        installer=str(stage["installer"]),
+        app_exe=str(stage["app"]),
+        logs_dir=str(stage["logs"]),
+        temp_dir=str(stage["dir"]),
+        install_dir=str(stage["dir"]),
+        visible=visible,
     )
-    return completed, time.perf_counter() - started
 
 
-def wait_for(file: Path, seconds: float = 10.0) -> bool:
+def wait_for(path: Path, seconds: float = 30.0) -> bool:
     deadline = time.perf_counter() + seconds
     while time.perf_counter() < deadline:
-        if file.exists():
+        if path.exists():
             return True
         time.sleep(0.1)
     return False
 
 
-@WINDOWS_ONLY
-def test_the_script_waits_for_the_app_then_installs_and_comes_back(stage):
-    running = subprocess.Popen([str(stage["decoy"]), "-n", "5", "127.0.0.1"], stdout=subprocess.DEVNULL)
-    try:
-        completed, elapsed = run_script(stage)
-    finally:
-        running.wait(timeout=30)
+def result_of(log_file: str) -> Path:
+    return Path(log_file).with_suffix(".result")
 
-    assert completed.returncode == 0, completed.stdout
-    # It did not start the setup over a live copy: five pings are about four seconds.
-    assert elapsed >= 3.5, f"the script did not wait for the app ({elapsed:.1f}s)"
+
+@WINDOWS_ONLY
+def test_the_setup_does_not_start_while_the_app_is_still_running(stage):
+    """The bug this replaces: the setup was started over a live copy of the app."""
+    running = detached(stage["decoy"], "-n", "6", "127.0.0.1")
+    try:
+        log_file = hand_over(stage)
+        # Two seconds in, the app is still up, so the setup must not have looked yet.
+        time.sleep(2.0)
+        assert running.poll() is None, "the decoy was supposed to still be running"
+        assert not (stage["dir"] / "installed.txt").exists(), "the setup ran over a live copy of the app"
+
+        assert wait_for(result_of(log_file)), "the setup never recorded anything"
+    finally:
+        running.wait(timeout=60)
+
+    assert "exit=0" in result_of(log_file).read_text(encoding="ascii")
     assert (stage["dir"] / "installed.txt").exists(), "the setup never ran"
-    assert "exit=0" in Path(stage["result"]).read_text(encoding="ascii")
     assert wait_for(stage["dir"] / "relaunched.txt"), "the app was not started again"
 
 
@@ -99,22 +105,27 @@ def test_the_script_waits_for_the_app_then_installs_and_comes_back(stage):
 def test_a_missing_installer_is_recorded_and_the_window_still_comes_back(stage):
     stage["installer"].unlink()
 
-    completed, _ = run_script(stage)
+    log_file = hand_over(stage)
 
-    assert completed.returncode == 1
-    assert "exit=missing" in Path(stage["result"]).read_text(encoding="ascii")
+    assert wait_for(result_of(log_file)), "nothing was recorded for a setup that could not run"
+    assert update.setup_exit_code(log_file) == "missing"
     assert wait_for(stage["dir"] / "relaunched.txt"), "a failed update must not leave the user without a window"
 
 
 @WINDOWS_ONLY
-def test_a_failing_installer_keeps_its_exit_code(stage):
+def test_a_failing_setup_keeps_its_exit_code(stage):
     stage["installer"].write_text("@echo off\r\nexit /b 5\r\n", encoding="ascii")
 
-    completed, _ = run_script(stage)
+    log_file = hand_over(stage)
 
-    assert completed.returncode == 5
-    assert "exit=5" in Path(stage["result"]).read_text(encoding="ascii")
-    assert update.setup_exit_code(stage["log"]) == 5
+    assert wait_for(result_of(log_file))
+    assert update.setup_exit_code(log_file) == 5
+    # And that number is what the window shows afterwards.
+    failure = update.update_failure(
+        {"pending_update": {"version": "9.9.9", "log": log_file}}, "3.3.0", str(stage["logs"])
+    )
+    assert failure and failure["exit_code"] == 5, failure
+    assert "9.9.9" in failure["summary"]
     assert wait_for(stage["dir"] / "relaunched.txt")
 
 
@@ -123,7 +134,7 @@ def test_the_retry_runs_a_visible_setup(stage):
     """The retry is the same handover with `/SILENT`: the user has to be able to see the
     dialog the setup shows when it gives up."""
 
-    completed, _ = run_script(stage, visible=True)
+    log_file = hand_over(stage, visible=True)
 
-    assert completed.returncode == 0
-    assert "exit=0" in Path(stage["result"]).read_text(encoding="ascii")
+    assert wait_for(result_of(log_file))
+    assert update.setup_exit_code(log_file) == 0
