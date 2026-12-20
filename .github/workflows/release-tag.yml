@@ -10,8 +10,13 @@ on:
     tags:
       - "v*"
 
+# The reusable workflow asks for pages/id-token itself, and a called workflow can
+# only narrow the caller's grants, never widen them.
 permissions:
   contents: write
+  pages: write
+  id-token: write
+  actions: read
 
 jobs:
   release:
