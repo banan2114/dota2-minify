@@ -40,6 +40,7 @@ INSTALLER_SWITCHES = (
     "/FORCECLOSEAPPLICATIONS",
 )
 
+
 def _switches(visible: bool) -> tuple[str, ...]:
     """`/SILENT` keeps the progress window and lets errors show: that is the retry, where
     the dialog the user needs is precisely the one the setup shows when it gives up."""
@@ -89,9 +90,7 @@ def restart_script(
         f"ping -n {max(1, settle_seconds) + 1} 127.0.0.1 >nul",
         ":install",
         f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
-        f'"%{_ENV_INSTALLER}%" '
-        + " ".join(_switches(visible))
-        + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
+        f'"%{_ENV_INSTALLER}%" ' + " ".join(_switches(visible)) + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
         "set result=%ERRORLEVEL%",
         f'echo exit=%result%>"%{_ENV_RESULT}%"',
         "goto relaunch",

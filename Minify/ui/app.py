@@ -57,7 +57,9 @@ class Api:
         # Said once: a start that follows a failed attempt should not turn into the same
         # dialog on every start until the user does something about it.
         if not marker.get("reported"):
-            output.add_text(update.pending_update_failure(states, base.VERSION, base.logs_dir) or "", msg_type="warning")
+            output.add_text(
+                update.pending_update_failure(states, base.VERSION, base.logs_dir) or "", msg_type="warning"
+            )
             marker["reported"] = True
             try:
                 utils.write_states("pending_update", marker)
