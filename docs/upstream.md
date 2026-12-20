@@ -38,5 +38,8 @@ start supporting.
 2. Add the `CHANGELOG.md` entry.
 3. Merge to `main`, then tag `v{VERSION}` or `v{VERSION}-{BUILD_TAG}` — the release workflow
    refuses a tag that disagrees with `base.py`.
-4. The workflow builds the Windows installer and portable package, publishes them from this
-   repository and marks the release pre-release only when the tag carries a channel marker.
+4. The workflow builds the Windows installer and portable package and publishes them from
+   this repository, marking the release pre-release only when the tag carries a channel
+   marker.
+5. The `CHANGELOG.md` section for that version becomes the release notes, so the changelog
+   entry is what users read on the release page.

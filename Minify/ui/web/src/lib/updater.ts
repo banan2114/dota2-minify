@@ -136,9 +136,8 @@ export async function checkForUpdates(
       const remoteVer = cleanVersion(tag);
       if (!remoteVer) continue;
 
-      // Our own builds are published as pre-releases (the tag carries `patched.N`), so
-      // the GitHub flag alone would hide every update from this fork. Only a real
-      // candidate tag - rc, alpha, beta - asks for the opt-in.
+      // Stable builds are published as normal releases, so the flag and the tag agree.
+      // Only a candidate tag - rc, alpha, beta - asks for the opt-in.
       const isCandidate = Boolean(rel.prerelease) && isReleaseCandidate(tag);
       const currentIsCandidate = isReleaseCandidate(current);
       if (isCandidate && !optIntoRcs && !currentIsCandidate) {

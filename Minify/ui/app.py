@@ -119,8 +119,8 @@ class Api:
         return bool(base.FROZEN)
 
     def get_version(self) -> str:
-        # `DISPLAY_VERSION`, not `VERSION`: the update check compares it against release
-        # tags, so a fork build versioned `2.0.2-patched.1` can offer `2.0.2-patched.2`.
+        # `DISPLAY_VERSION`, not `VERSION`: it carries the channel marker as well, so the
+        # update check compares `3.0.1-rc.1` against the `v3.0.1-rc.1` tag it came from.
         return base.DISPLAY_VERSION
 
     @staticmethod

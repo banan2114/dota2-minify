@@ -1,10 +1,9 @@
 /**
  * Version helpers shared by the update check.
  *
- * The fork publishes every build as a pre-release, because the tag carries the build
- * marker (`2.0.2-patched.10`), so "prerelease" on GitHub cannot mean "release candidate"
- * here: a patched build is the ordinary way to ship. What still needs an explicit opt-in
- * is a real candidate - an `rc`, alpha or beta tag.
+ * Stable builds carry a plain version (`3.0.0`) and candidates add a marker
+ * (`3.0.1-rc.1`), so the pre-release flag on GitHub and the tag now agree. A candidate
+ * still asks for an explicit opt-in before it is offered.
  */
 
 export function cleanVersion(v: string): string {
@@ -20,9 +19,9 @@ export function isReleaseCandidate(tagOrVersion: string): boolean {
 }
 
 /**
- * Compares two versions the way a human reads them: `2.0.2-patched.10` is newer than
- * `2.0.2-patched.9`. Runs of digits compare as numbers, everything else as text, and a
- * version without a build suffix is newer than the same version with one.
+ * Compares two versions the way a human reads them: `3.0.1-rc.10` is newer than
+ * `3.0.1-rc.9`. Runs of digits compare as numbers, everything else as text, and a
+ * version without a suffix is newer than the same version with one.
  */
 export function compareVersions(v1: string, v2: string): number {
   const first = splitVersion(cleanVersion(v1));
@@ -44,7 +43,7 @@ export function compareVersions(v1: string, v2: string): number {
   for (let i = 0; i < preLength; i++) {
     const left = pre1[i];
     const right = pre2[i];
-    // `patched` is older than `patched.1`, so a missing token counts as smaller.
+    // `rc` is older than `rc.1`, so a missing token counts as smaller.
     if (left === undefined) return -1;
     if (right === undefined) return 1;
     const diff = comparePart(left, right);
