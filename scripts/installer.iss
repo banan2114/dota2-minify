@@ -51,9 +51,7 @@ en.AlreadyInstalledDescription=Version %1 is installed in this folder. This setu
 en.ActionUpdate=Update to %1
 en.ActionReinstall=Reinstall
 en.ActionUninstall=Uninstall Minify
-en.ActionUpdateHelp=Update replaces the program files and keeps your mods, settings and downloaded tools.
-en.ActionReinstallHelp=Reinstall removes the program files first, then installs them again. Mods, settings and downloaded tools are kept.
-en.ActionUninstallHelp=Uninstall runs the uninstaller of the installed copy and closes this setup.
+en.ActionHelp=Update replaces the program files, reinstall removes them first and installs them again, uninstall runs the uninstaller and closes this setup. Your mods, settings and downloaded tools are kept in every case.
 en.ConfirmUninstall=Start uninstalling Minify? The uninstaller asks whether to keep your mods and settings, and this setup closes.
 en.UninstallerMissing=The uninstaller of the installed copy could not be found. Remove Minify through Settings, Apps.
 en.UninstallerFailed=The uninstaller did not start. Remove Minify through Settings, Apps.
@@ -63,9 +61,7 @@ ru.AlreadyInstalledDescription=В этой папке установлена в�
 ru.ActionUpdate=Обновить до %1
 ru.ActionReinstall=Переустановить
 ru.ActionUninstall=Удалить Minify
-ru.ActionUpdateHelp=Обновление заменяет файлы программы и сохраняет моды, настройки и скачанные инструменты.
-ru.ActionReinstallHelp=Переустановка сначала удаляет файлы программы, затем ставит их заново. Моды, настройки и скачанные инструменты остаются.
-ru.ActionUninstallHelp=Удаление запускает деинсталлятор установленной копии и закрывает этот установщик.
+ru.ActionHelp=Обновление заменяет файлы программы, переустановка сначала удаляет их и ставит заново, удаление запускает деинсталлятор и закрывает установщик. Моды, настройки и скачанные инструменты сохраняются в любом случае.
 ru.ConfirmUninstall=Начать удаление Minify? Деинсталлятор спросит, сохранять ли моды и настройки, а этот установщик закроется.
 ru.UninstallerMissing=Не удалось найти деинсталлятор установленной копии. Удалите Minify через «Параметры → Приложения».
 ru.UninstallerFailed=Деинсталлятор не запустился. Удалите Minify через «Параметры → Приложения».
@@ -220,21 +216,27 @@ end;
   it. A first install never sees it. }
 procedure CreateActionPage;
 var
-  Help: String;
+  Help: TNewStaticText;
 begin
-  Help := ExpandConstant('{cm:ActionUpdateHelp}') + #13#10 +
-          ExpandConstant('{cm:ActionReinstallHelp}') + #13#10 +
-          ExpandConstant('{cm:ActionUninstallHelp}');
-
   ActionPage := CreateCustomPage(wpWelcome,
     ExpandConstant('{cm:AlreadyInstalledCaption}'),
-    ExpandConstant('{cm:AlreadyInstalledDescription,' + PreviousVersion + ',' + '{#AppVersion}' + ')'),
-    Help);
+    ExpandConstant('{cm:AlreadyInstalledDescription,' + PreviousVersion + ',' + '{#AppVersion}' + ')'));
+
+  { A custom page has no subcaption of its own, so the explanation is a label on it. }
+  Help := TNewStaticText.Create(ActionPage);
+  Help.Parent := ActionPage.Surface;
+  Help.Left := ScaleX(0);
+  Help.Top := ScaleY(0);
+  Help.Width := ActionPage.SurfaceWidth;
+  Help.Height := ScaleY(62);
+  Help.AutoSize := False;
+  Help.WordWrap := True;
+  Help.Caption := ExpandConstant('{cm:ActionHelp}');
 
   ActionUpdate := TNewRadioButton.Create(ActionPage);
   ActionUpdate.Parent := ActionPage.Surface;
   ActionUpdate.Left := ScaleX(0);
-  ActionUpdate.Top := ScaleY(0);
+  ActionUpdate.Top := ScaleY(70);
   ActionUpdate.Width := ActionPage.SurfaceWidth;
   ActionUpdate.Caption := ExpandConstant('{cm:ActionUpdate,{#AppVersion}}');
   ActionUpdate.Checked := True;
@@ -242,14 +244,14 @@ begin
   ActionReinstall := TNewRadioButton.Create(ActionPage);
   ActionReinstall.Parent := ActionPage.Surface;
   ActionReinstall.Left := ScaleX(0);
-  ActionReinstall.Top := ScaleY(28);
+  ActionReinstall.Top := ScaleY(98);
   ActionReinstall.Width := ActionPage.SurfaceWidth;
   ActionReinstall.Caption := ExpandConstant('{cm:ActionReinstall}');
 
   ActionUninstall := TNewRadioButton.Create(ActionPage);
   ActionUninstall.Parent := ActionPage.Surface;
   ActionUninstall.Left := ScaleX(0);
-  ActionUninstall.Top := ScaleY(56);
+  ActionUninstall.Top := ScaleY(126);
   ActionUninstall.Width := ActionPage.SurfaceWidth;
   ActionUninstall.Caption := ExpandConstant('{cm:ActionUninstall}');
 end;
