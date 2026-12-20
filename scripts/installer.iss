@@ -205,12 +205,12 @@ begin
 
   if not FileExists(Uninstaller) then
   begin
-    MsgBox(ExpandConstant('{cm:UninstallerMissing}'), mbError, MB_OK);
+    MsgBox(CustomMessage('UninstallerMissing'), mbError, MB_OK);
     Exit;
   end;
 
   if not Exec(Uninstaller, '', '', SW_SHOW, ewNoWait, ResultCode) then
-    MsgBox(ExpandConstant('{cm:UninstallerFailed}'), mbError, MB_OK);
+    MsgBox(CustomMessage('UninstallerFailed'), mbError, MB_OK);
 end;
 
 { The first page of an update: what is installed, and what this setup should do about
@@ -219,9 +219,13 @@ procedure CreateActionPage;
 var
   Help: TNewStaticText;
 begin
+  { CustomMessage/FmtMessage rather than an expanded "cm:" constant: ExpandConstant
+    re-parses everything it is given, so the version number read from the registry becomes
+    part of the expression - and a value holding a brace makes Setup fail at startup with
+    "Internal error: Unclosed constant", which is what a silent update then dies of. }
   ActionPage := CreateCustomPage(wpWelcome,
-    ExpandConstant('{cm:AlreadyInstalledCaption}'),
-    ExpandConstant('{cm:AlreadyInstalledDescription,' + PreviousVersion + ',' + '{#AppVersion}' + ')'));
+    CustomMessage('AlreadyInstalledCaption'),
+    FmtMessage(CustomMessage('AlreadyInstalledDescription'), [PreviousVersion, '{#AppVersion}']));
 
   { A custom page has no subcaption of its own, so the explanation is a label on it. }
   Help := TNewStaticText.Create(ActionPage);
@@ -232,14 +236,14 @@ begin
   Help.Height := ScaleY(62);
   Help.AutoSize := False;
   Help.WordWrap := True;
-  Help.Caption := ExpandConstant('{cm:ActionHelp}');
+  Help.Caption := CustomMessage('ActionHelp');
 
   ActionUpdate := TNewRadioButton.Create(ActionPage);
   ActionUpdate.Parent := ActionPage.Surface;
   ActionUpdate.Left := ScaleX(0);
   ActionUpdate.Top := ScaleY(70);
   ActionUpdate.Width := ActionPage.SurfaceWidth;
-  ActionUpdate.Caption := ExpandConstant('{cm:ActionUpdate,{#AppVersion}}');
+  ActionUpdate.Caption := FmtMessage(CustomMessage('ActionUpdate'), ['{#AppVersion}']);
   ActionUpdate.Checked := True;
 
   ActionReinstall := TNewRadioButton.Create(ActionPage);
@@ -247,14 +251,14 @@ begin
   ActionReinstall.Left := ScaleX(0);
   ActionReinstall.Top := ScaleY(98);
   ActionReinstall.Width := ActionPage.SurfaceWidth;
-  ActionReinstall.Caption := ExpandConstant('{cm:ActionReinstall}');
+  ActionReinstall.Caption := CustomMessage('ActionReinstall');
 
   ActionUninstall := TNewRadioButton.Create(ActionPage);
   ActionUninstall.Parent := ActionPage.Surface;
   ActionUninstall.Left := ScaleX(0);
   ActionUninstall.Top := ScaleY(126);
   ActionUninstall.Width := ActionPage.SurfaceWidth;
-  ActionUninstall.Caption := ExpandConstant('{cm:ActionUninstall}');
+  ActionUninstall.Caption := CustomMessage('ActionUninstall');
 end;
 
 procedure InitializeWizard;
@@ -262,9 +266,22 @@ begin
   { Here rather than in InitializeSetup: the folder this setup would use is only known
     once the wizard exists, and that folder is the fallback when the registry has no
     path recorded. }
-  HasPreviousInstall := DetectPreviousInstall;
-  if HasPreviousInstall then
-    CreateActionPage;
+  HasPreviousInstall := False;
+  try
+    HasPreviousInstall := DetectPreviousInstall;
+    if HasPreviousInstall then
+      CreateActionPage;
+  except
+    { The page is a convenience, an install is not. An exception in here used to end
+      Setup before it wrote a single file - silently, since the app starts it with
+      /SUPPRESSMSGBOXES - and the update that "did not work" was this. Without the page
+      this setup does exactly what it would have done anyway: update in place. }
+    Log('The update page could not be built, continuing as a plain update: ' + GetExceptionMessage);
+    HasPreviousInstall := False;
+    ReinstallSelected := False;
+    UninstallRequested := False;
+    ActionPage := nil;
+  end;
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -296,7 +313,7 @@ begin
 
   if ActionUninstall.Checked then
   begin
-    if MsgBox(ExpandConstant('{cm:ConfirmUninstall}'), mbConfirmation,
+    if MsgBox(CustomMessage('ConfirmUninstall'), mbConfirmation,
               MB_YESNO or MB_DEFBUTTON2) = IDYES then
       UninstallRequested := True
     else

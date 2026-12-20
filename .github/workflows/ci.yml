@@ -203,3 +203,53 @@ jobs:
             }
           }
           Pop-Location
+
+      # Compiling proves the script parses, not that it runs: everything the setup does at
+      # startup - the update page, the registry lookups, the silent path the app's own
+      # update takes - only happens in a real run, and in a silent run its failures are
+      # invisible. Two passes: a first install, then an update over it, which is the one
+      # that builds the update page.
+      - name: Install the setup over itself, silently
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem scripts/Minify-Setup-v*.exe | Select-Object -First 1).FullName
+          $app = Join-Path $env:LOCALAPPDATA "Dota2-Minify\Minify.exe"
+          $failed = $false
+
+          foreach ($pass in 1, 2) {
+            $log = Join-Path $env:TEMP "setup-pass$pass.log"
+            Remove-Item $log -ErrorAction SilentlyContinue
+            $process = Start-Process $setup -PassThru -ArgumentList `
+              "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
+
+            if (-not $process.WaitForExit(180000)) {
+              $process.Kill()
+              Write-Output "::error title=setup pass $pass::the setup was still running after three minutes"
+              $failed = $true
+            } elseif ($process.ExitCode -ne 0) {
+              Write-Output "::error title=setup pass $pass::the setup exited with $($process.ExitCode)"
+              $failed = $true
+            }
+
+            if (-not (Test-Path $app)) {
+              Write-Output "::error title=setup pass $pass::no Minify.exe after the install"
+              $failed = $true
+            }
+
+            if (Test-Path $log) {
+              # The log is the only record of what a silent setup thought it was doing, and
+              # it is not part of this run's output.
+              Get-Content $log -Tail 5 | ForEach-Object { Write-Output $_ }
+              Select-String -Path $log -Pattern "Exception|Runtime error|Internal error|-- Error" |
+                Select-Object -First 10 | ForEach-Object {
+                  Write-Output ("::error title=setup pass " + $pass + "::" + $_.Line)
+                  $failed = $true
+                }
+              Select-String -Path $log -Pattern "the update page could not be built" |
+                ForEach-Object { Write-Output ("::warning title=setup pass " + $pass + "::" + $_.Line) }
+            }
+          }
+
+          if ($failed) { exit 1 }
+          Write-Output "Both passes installed cleanly."
+

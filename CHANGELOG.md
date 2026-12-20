@@ -5,6 +5,24 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.2.2] - 2026-12-20
+
+### Fixed
+
+- The setup no longer dies at startup on a machine that already has Minify. The update page
+  expanded its text with `ExpandConstant`, which re-parses whatever it is given - the
+  installed version comes from the registry, so it became part of the expression and a
+  brace in it ended Setup with "Internal error: Unclosed constant" before it wrote a single
+  file. The page is now built with `CustomMessage`/`FmtMessage`, which only substitute the
+  numbers.
+- Anything else that goes wrong while building the page is caught and logged instead of
+  ending the run: without the page the setup does exactly what it did before the page
+  existed, which is update in place. This is the failure a silent update cannot show -
+  `/SUPPRESSMSGBOXES` turns the dialog into a setup that starts, does nothing and exits.
+- CI runs the setup instead of only compiling it: a silent first install, then a silent
+  update over it (the pass that builds the update page), with the setup's own log turned
+  into annotations.
+
 ## [3.2.1] - 2026-12-20
 
 ### Fixed
