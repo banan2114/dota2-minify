@@ -8,6 +8,7 @@ that it did not happen.
 """
 
 import os
+from pathlib import Path
 import re
 import subprocess
 
@@ -84,6 +85,27 @@ def test_the_setup_exit_code_is_recorded():
     script = update.restart_script()
 
     assert "MINIFY_UPDATE_RESULT" in script
+
+
+def test_the_wait_loop_uses_a_file_and_not_a_pipe():
+    """`tasklist | find` is the obvious spelling and it hangs forever when the script runs
+    without a console, which is how the app starts it: the update stopped on its first
+    line, every time, and no window ever came back. A pipe in this script is a hang."""
+
+    script = update.restart_script()
+
+    assert "|" not in script
+    assert "tasklist" in script and "find " in script
+
+
+def test_the_script_is_started_with_a_hidden_console():
+    """`DETACHED_PROCESS` is the flag that looks right for a fire-and-forget script and is
+    the one that leaves console utilities with nothing to write to."""
+
+    source = Path(update.__file__).read_text(encoding="utf-8")
+
+    assert 'getattr(subprocess, "CREATE_NO_WINDOW", 0)' in source
+    assert 'getattr(subprocess, "DETACHED_PROCESS", 0)' not in source
 
 
 def test_the_exit_code_is_not_redirected_into_a_handle():

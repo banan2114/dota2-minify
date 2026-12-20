@@ -59,6 +59,8 @@ _ENV_DIR = "MINIFY_UPDATE_DIR"
 _ENV_APP = "MINIFY_UPDATE_APP"
 _ENV_LOG = "MINIFY_UPDATE_LOG"
 _ENV_RESULT = "MINIFY_UPDATE_RESULT"
+# Where the wait loop puts `tasklist` output: a file, because a pipe here can deadlock.
+_PROBE = "%TEMP%\\minify-update-probe.txt"
 
 
 def restart_script(
@@ -78,7 +80,13 @@ def restart_script(
         "set tries=0",
         ":wait",
         "set /a tries=tries+1",
-        'tasklist /FI "IMAGENAME eq Minify.exe" 2>nul | find /I "Minify.exe" >nul',
+        # Through a file, not through a pipe. `tasklist | find` is the obvious spelling and
+        # it hangs forever when this script runs without a console - which is exactly how
+        # the app starts it - so the first line of the update became its last: no setup, no
+        # exit code, no window. Two commands and a file in %TEMP% cost nothing and cannot
+        # deadlock.
+        f'>"{_PROBE}" tasklist /FI "IMAGENAME eq Minify.exe" 2>nul',
+        f'find /I "Minify.exe" "{_PROBE}" >nul',
         "if errorlevel 1 goto settle",
         f"if %tries% GEQ {tries} goto settle",
         # `timeout` refuses to run when stdin is redirected, which it is here.
@@ -145,6 +153,11 @@ def launch_restart(
     # with a console it does not have and handles borrowed from a parent that is about to
     # exit is a process that can fail before its first line, and there is nobody to see it.
     devnull = subprocess.DEVNULL
+    # A hidden console rather than none at all. `DETACHED_PROCESS` gives the script no
+    # console, and console utilities started from such a process - a pipe, `find`, `ping` -
+    # are where this script stopped without a word. `CREATE_NO_WINDOW` gives it a console
+    # nobody can see, which is what a batch file expects to have.
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(
         command,
         env=environment,
@@ -152,7 +165,7 @@ def launch_restart(
         stdin=devnull,
         stdout=devnull,
         stderr=devnull,
-        creationflags=getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+        creationflags=flags,
     )
     return log_file
 
