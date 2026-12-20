@@ -7,7 +7,7 @@
   import ModGrid from "./lib/components/ModGrid.svelte";
   import Terminal from "./lib/components/Terminal.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import type { DownloadItem, Announcement, UpdateInfo, PatchStatus } from "./lib/types";
+  import type { DownloadItem, Announcement, UpdateInfo, PatchStatus, PatchStep } from "./lib/types";
   import DownloadNotification from "./lib/components/DownloadNotification.svelte";
   import UninstallModal from "./lib/components/UninstallModal.svelte";
   import AnnouncementModal from "./lib/components/AnnouncementModal.svelte";
@@ -17,6 +17,7 @@
   import LegacyModsModal from "./lib/components/LegacyModsModal.svelte";
   import AboutModal from "./lib/components/AboutModal.svelte";
   import PatchStatusBanner from "./lib/components/PatchStatusBanner.svelte";
+  import StepProgress from "./lib/components/StepProgress.svelte";
   import { fetchPendingAnnouncements, markAnnouncementSeen } from "./lib/announcements";
   import { checkForUpdates, ignoreUpdate, getAppVersion } from "./lib/updater";
 
@@ -27,6 +28,7 @@
   let downloads: DownloadItem[] = [];
   const dismissedDownloads = new Set<string>();
   let logs: Array<{ text: string; type: string; timestamp?: string }> = [];
+  let steps: PatchStep[] = [];
   let isPatching = false;
   let cancelRequested = false;
   let runningJob = "patch";
@@ -309,6 +311,10 @@
         console.log(formattedMsg);
       }
       logs = [...logs, logEntry];
+    };
+
+    window.onPatchSteps = (next: PatchStep[]) => {
+      steps = Array.isArray(next) ? next : [];
     };
 
     window.onPatchStatusChange = (status: boolean, job?: string) => {
@@ -680,14 +686,19 @@
     </div>
 
     <div class="tab-pane" class:hidden={activeTab !== "terminal"}>
-      <Terminal
-        {logs}
-        bind:autoScroll
-        onClear={() => {
-          logs = [];
-          window.pywebview?.api?.clear_logs();
-        }}
-      />
+      <div class="terminal-pane">
+        <StepProgress {steps} />
+        <div class="terminal-body">
+          <Terminal
+            {logs}
+            bind:autoScroll
+            onClear={() => {
+              logs = [];
+              window.pywebview?.api?.clear_logs();
+            }}
+          />
+        </div>
+      </div>
     </div>
 
     <div class="tab-pane" class:hidden={activeTab !== "settings"}>
@@ -769,6 +780,18 @@
 
   .tab-pane.hidden {
     display: none;
+  }
+
+  .terminal-pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .terminal-body {
+    flex: 1 1 auto;
+    min-height: 0;
   }
 
   .plugin-frame {

@@ -5,7 +5,7 @@ import time
 from typing import Any, Callable, Dict, List
 
 import patch
-from core import base, cancel, output, timing
+from core import base, cancel, output, steps, timing
 from patch import status as patch_status
 
 PATCH_JOB = "patch"
@@ -28,10 +28,12 @@ class PatchService:
 
         output.register_listener(self._on_output_log)
         output.register_download_listener(self._on_download_progress)
+        output.register_step_listener(self._on_steps)
 
     def close(self) -> None:
         output.unregister_listener(self._on_output_log)
         output.unregister_download_listener(self._on_download_progress)
+        output.unregister_step_listener(self._on_steps)
         self._window = None
 
     def set_window(self, window: Any) -> None:
@@ -56,6 +58,13 @@ class PatchService:
         with self._lock:
             self._downloads[data["id"]] = dict(data)
         self._eval_js(f"window.onDownloadProgress && window.onDownloadProgress({json.dumps(data)});")
+
+    def _on_steps(self, data: List[Dict[str, Any]]) -> None:
+        self._eval_js(f"window.onPatchSteps && window.onPatchSteps({json.dumps(data)});")
+
+    def get_steps(self) -> List[Dict[str, Any]]:
+        """Live view of the step list: the window polls this when it cannot be pushed to."""
+        return steps.snapshot()
 
     def get_downloads(self) -> List[Dict[str, Any]]:
         with self._lock:
@@ -91,6 +100,10 @@ class PatchService:
             try:
                 work()
             finally:
+                if job == PATCH_JOB:
+                    # The run is over, however it ended: a step still marked running
+                    # would leave the window spinning on it forever.
+                    steps.finish()
                 if write_timings:
                     for line in timing.write_report(os.path.join(base.logs_dir, "timings.log")):
                         output.add_text(line)

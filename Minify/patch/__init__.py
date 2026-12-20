@@ -14,7 +14,22 @@ import vpk
 
 import conditions
 import helper
-from core import base, cancel, config, constants, fs, log, mods_shared, output, parallel, registry, steam, timing, utils
+from core import (
+    base,
+    cancel,
+    config,
+    constants,
+    fs,
+    log,
+    mods_shared,
+    output,
+    parallel,
+    registry,
+    steam,
+    steps,
+    timing,
+    utils,
+)
 
 from patch import (
     blacklist,
@@ -46,10 +61,12 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
     cancel.reset()
     pak_cache.reset()
+    steps.reset()
 
     if conditions.is_dota_running("&close_dota_terminal", "warning"):
         return
 
+    steps.begin("prepare")
     if not conditions.check_binaries():
         with timing.phase("dependencies"):
             conditions.resolve_dependencies()
@@ -188,6 +205,9 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             for plugin in registry.get_plugins():
                 if hasattr(plugin, "on_pre_build"):
                     plugin.on_pre_build(mod_list)
+        steps.end("prepare")
+
+        steps.begin("mods")
 
         game_contents_file_init = False
         for folder in mod_list:
@@ -303,6 +323,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # Hand the mods' pak lookups to the next run: they depend on the game's file
         # list, not on the mods, so a patch on the same Dota version skips the searches.
         pak_cache.flush()
+        steps.end("mods")
 
         if conditions.workshop_installed:
             core_extracts = list(set(core_extracts))
@@ -312,6 +333,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             # ---------------------------------------------------------------------------- #
             cancel.checkpoint()
             output.add_text("&decompiling_terminal")
+            steps.begin("decompile")
 
             with timing.phase("decompile"), open(base.log_s2v, "wb") as file:
                 for pak_path, extracts in (
@@ -341,11 +363,13 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
             parallel.run_parallel(lambda args: xml_utils.apply_modifications(*args), xml_mod_args, "XML changes")
             helper.bulk_exec_script("after_decompile", mods=script_mods)
+            steps.end("decompile")
             # ---------------------------------- STEP 3 ---------------------------------- #
             # ---------------------------- CSS resourcecompile --------------------------- #
             # ---------------------------------------------------------------------------- #
             cancel.checkpoint()
             output.add_text("&compiling_resource_terminal")
+            steps.begin("compile")
             styles_by_file = {}
             for path, style in styling_dictionary.values():
                 sanitized_path = path[1:] if path.startswith("!") else path
@@ -379,6 +403,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             for plugin in registry.get_plugins():
                 if hasattr(plugin, "on_post_build"):
                     plugin.on_post_build(mod_list)
+        steps.end("compile")
 
         # ---------------------------------- STEP 5 ---------------------------------- #
         # -------- Create VPK from game folder and save into Minify directory -------- #
@@ -391,12 +416,14 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         fs.create_dirs(helper.output_path)
         output.add_text("&compiling_terminal")
         pak_path = os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk")
+        steps.begin("pack")
         with timing.phase("vpk pack"):
             vpk_utils.pack(
                 constants.minify_dota_compile_output_path,
                 pak_path,
                 chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
             )
+        steps.end("pack")
 
         # ---------------------------------- STEP 6 ---------------------------------- #
         # ------------------- Check the pak before the game sees it ------------------ #
@@ -405,6 +432,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # the outside: the game just keeps the old cosmetics and the user is left
         # wondering why nothing changed. Compare what was packed with what was staged.
         cancel.checkpoint()
+        steps.begin("verify")
         with timing.phase("self-check"):
             try:
                 checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(
@@ -424,6 +452,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     base.replace_dir,
                     base.merge_dir,
                 )
+                steps.end("verify")
                 return
 
             if missing:
@@ -436,6 +465,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 output.add_text("&pak_verify_unmarked", msg_type="warning")
             if not (missing or wrong_size or leftovers):
                 output.add_text("&pak_verified", checked)
+        steps.end("verify")
 
         # ---------------------------------- STEP 7 ---------------------------------- #
         # -------------------------- Clean paths and inform -------------------------- #
