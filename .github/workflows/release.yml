@@ -135,14 +135,17 @@ jobs:
       # the stage that stalled, instead of burning the whole job on one opaque step.
       - name: Check the freeze toolchain
         timeout-minutes: 5
-        run: uv run python -c "import PyInstaller; print('PyInstaller', PyInstaller.__version__)"
+        run: |
+          uv run python -c "import PyInstaller; print('PyInstaller', PyInstaller.__version__)"
+          uvx py-spy --version
       - name: Build the web interface
         timeout-minutes: 10
         run: uv run python scripts/build.py --skip-pyinstaller --skip-assets
-      # TEMPORARY diagnostic wrapper: PyInstaller reaches "Looking for dynamic libraries"
-      # in about eighteen seconds and then makes no progress on this runner. The raw job
-      # log cannot be read from here, so the stage is wrapped: if it stalls, a py-spy
-      # stack dump and the log tail are published as check annotations.
+      # TEMPORARY diagnostic wrapper. PyInstaller stops making progress right after
+      # "Looking for dynamic libraries", where it imports every collected package in an
+      # isolated child process. The raw job log cannot be read from here, so if the freeze
+      # stalls, a py-spy stack dump of the build process and of each python child is
+      # published as a check annotation.
       - name: Freeze the application with PyInstaller
         timeout-minutes: 15
         shell: pwsh
@@ -155,21 +158,35 @@ jobs:
               "--distpath", "dist", "--workpath", "build", "Minify.spec" `
             -WorkingDirectory "scripts" -NoNewWindow -PassThru `
             -RedirectStandardOutput $out -RedirectStandardError $err
-          if ($proc.WaitForExit(240000)) {
+          if ($proc.WaitForExit(180000)) {
             if ($proc.ExitCode -ne 0) {
               $tail = (@(Get-Content $out -Tail 20) + @(Get-Content $err -Tail 20)) -join " | "
               Write-Output "::error title=pyinstaller failed::$tail"
               exit 1
             }
             Write-Output "PyInstaller finished."
-          } else {
-            $stack = (& uvx py-spy dump --pid $proc.Id 2>&1 | Out-String)
-            $tail = (@(Get-Content $out -Tail 10) + @(Get-Content $err -Tail 10)) -join " | "
-            $proc.Kill()
-            Write-Output "::error title=pyinstaller stalled log::$tail"
-            Write-Output "::error title=pyinstaller stalled stack::$($stack.Substring(0, [Math]::Min(6000, $stack.Length)))"
-            exit 1
+            exit 0
           }
+
+          Start-Sleep -Seconds 20
+          $tail = (@(Get-Content $out -Tail 6) + @(Get-Content $err -Tail 6)) -join " | "
+          Write-Output "::error title=pyinstaller stalled log::$tail"
+
+          $procs = @(Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -like 'python*' } |
+            Select-Object ProcessId, ParentProcessId, CommandLine)
+          $names = ($procs | ForEach-Object { "$($_.ProcessId)<-$($_.ParentProcessId) $($_.CommandLine)" }) -join " ;; "
+          Write-Output "::error title=python processes::$($names.Substring(0, [Math]::Min(4000, $names.Length)))"
+
+          $i = 0
+          foreach ($entry in $procs) {
+            $i++
+            $dump = (& uvx py-spy dump --pid $entry.ProcessId 2>&1 | Out-String)
+            if ($dump.Length -gt 4500) { $dump = $dump.Substring(0, 4500) }
+            Write-Output "::error title=stack $i pid $($entry.ProcessId)::$($dump -replace "`r?`n", ' | ')"
+          }
+          $proc.Kill()
+          exit 1
       - name: Package release assets
         timeout-minutes: 10
         run: uv run python scripts/build.py --skip-npm --skip-pyinstaller
