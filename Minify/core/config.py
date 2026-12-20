@@ -20,7 +20,7 @@ def read_json_file(path: str) -> dict:
 
 
 def write_json_file(path: str, data: dict) -> None:
-    with utils.open_utf8R(path, "w") as file:
+    with utils.atomic_write_utf8(path) as file:
         jsonc.dump(data, file, indent=2)
 
 

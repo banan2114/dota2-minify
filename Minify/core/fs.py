@@ -185,6 +185,19 @@ def restore_directory(source: str, backup: str) -> bool:
     return True
 
 
+def _promote_download(part_path: str, target_path: str, attempts: int = 3) -> None:
+    """Moves a verified download into place, retrying while the target is still held."""
+    for attempt in range(attempts):
+        try:
+            os.replace(part_path, target_path)
+            return
+        except PermissionError:
+            # Antivirus and the previous installer keep the file open for a moment.
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.5)
+
+
 def download_file(
     url: str,
     target_path: str,
@@ -269,9 +282,10 @@ def download_file(
                 else:
                     output.add_text(f"Downloading: {downloaded_mb:.2f} MB")
 
-            remove_path(target_path)
-            move_path(part_path, target_path)
-            return os.path.exists(target_path)
+            # The temporary file is in the same directory. Replace atomically so a
+            # failed promotion cannot destroy an existing installer.
+            _promote_download(part_path, target_path)
+            return True
         except Exception as e:
             err_msg = str(e)
             part_path = target_path + ".part"

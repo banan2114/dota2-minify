@@ -2,12 +2,13 @@
 
 import hashlib
 import io
+import os
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from core import base, fs, utils
+from core import base, config, fs, utils
 
 
 class _FakeResponse:
@@ -185,3 +186,94 @@ def test_create_debug_zip_uses_relative_paths(tmp_path, monkeypatch):
         names = set(zipf.namelist())
 
     assert names == {"config/minify_config.json", "logs/warnings.txt"}
+
+
+def test_failed_state_replace_preserves_previous_file(tmp_path, monkeypatch):
+    states_file = tmp_path / "states.json"
+    states_file.write_text('{"old": true}', encoding="utf-8")
+    monkeypatch.setattr(base, "states_file_dir", str(states_file))
+    monkeypatch.setattr(base, "cache_dir", str(tmp_path))
+
+    def fail_replace(*args):
+        raise OSError("locked")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    with pytest.raises(OSError):
+        utils.write_states("new", True)
+
+    assert states_file.read_text(encoding="utf-8") == '{"old": true}'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["states.json"]
+
+
+def test_failed_download_promotion_preserves_previous_file(tmp_path, monkeypatch):
+    target = tmp_path / "installer.exe"
+    target.write_bytes(b"old")
+    response = _FakeResponse([b"new"], total_size=3)
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
+    monkeypatch.setattr("os.replace", lambda *args: (_ for _ in ()).throw(OSError("locked")))
+
+    assert fs.download_file("https://example.invalid", str(target), emit_progress=False, retries=0) is False
+    assert target.read_bytes() == b"old"
+    assert not (tmp_path / "installer.exe.part").exists()
+
+
+def test_failed_config_replace_preserves_previous_file(tmp_path, monkeypatch):
+    target = tmp_path / "config.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+
+    def fail_replace(*args):
+        raise OSError("locked")
+
+    monkeypatch.setattr("os.replace", fail_replace)
+    with pytest.raises(OSError):
+        config.write_json_file(str(target), {"new": True})
+
+    assert target.read_text(encoding="utf-8") == '{"old": true}'
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["config.json"]
+
+
+def test_download_promotion_retries_while_the_target_is_locked(tmp_path, monkeypatch):
+    target = tmp_path / "installer.exe"
+    target.write_bytes(b"old")
+    response = _FakeResponse([b"new"], total_size=3)
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
+
+    real_replace = os.replace
+    promotions = []
+
+    def flaky_replace(src, dst):
+        promotions.append(dst)
+        if len(promotions) < 3:
+            raise PermissionError("held by another process")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("os.replace", flaky_replace)
+
+    assert fs.download_file("https://example.invalid", str(target), emit_progress=False) is True
+    assert target.read_bytes() == b"new"
+    assert len(promotions) == 3
+
+
+def test_config_write_survives_a_momentarily_locked_target(tmp_path, monkeypatch):
+    target = tmp_path / "config.json"
+    target.write_text('{"old": true}', encoding="utf-8")
+
+    real_replace = os.replace
+    attempts = []
+
+    def flaky_replace(src, dst):
+        attempts.append(dst)
+        if len(attempts) == 1:
+            raise PermissionError("still open for reading")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr("os.replace", flaky_replace)
+    config.write_json_file(str(target), {"new": True})
+
+    assert len(attempts) == 2
+    assert config.read_json_file(str(target)) == {"new": True}
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["config.json"]
