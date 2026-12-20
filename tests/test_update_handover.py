@@ -176,13 +176,26 @@ def run_directly(stage, expected=0):
         MINIFY_UPDATE_RESULT=log_file[:-4] + ".result",
         MINIFY_UPDATE_DIR=str(stage["dir"]),
     )
-    completed = subprocess.run(
-        [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(script)],
-        env=environment,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=120,
+    errors = stage["dir"] / "stderr.txt"
+    with open(errors, "w", encoding="utf-8") as sink:
+        completed = subprocess.run(
+            [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(script)],
+            env=environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=sink,
+            timeout=120,
+        )
+    result = Path(log_file[:-4] + ".result")
+    state = " | ".join(
+        [
+            f"returncode={completed.returncode} (expected {expected})",
+            f"stderr={errors.read_text(encoding='utf-8', errors='replace')!r}",
+            f"result={result.read_text(encoding='ascii', errors='replace') if result.exists() else 'MISSING'}",
+            f"logs={sorted(os.listdir(stage['logs']))}",
+            f"dir={sorted(os.listdir(stage['dir']))}",
+        ]
     )
-    assert completed.returncode == expected, f"the script returned {completed.returncode}"
+    assert completed.returncode == expected, state
+    assert result.exists(), state
     return log_file
