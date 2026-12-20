@@ -29,9 +29,14 @@ they support using the upstream numbering, so the compatibility check keeps usin
 
 **Updates**
 
-The app checks this repository on launch and offers the new build itself; portable copies and
-other platforms get a link to the [releases page](https://github.com/banan2114/dota2-minify/releases/latest)
-instead, because there is nothing to install over.
+The app checks this repository on launch and offers the new build itself. One click on
+**Update & Restart** downloads it, checks the SHA-256, closes Minify, installs silently and
+opens the app again. The setup is started by a small script that waits until no `Minify.exe`
+is running, so it never has to fight the copy it is replacing; if it fails, the app comes
+back on the version it had and says so on the next start, naming `logs/update_*.log`.
+Portable copies and other platforms get a link to the
+[releases page](https://github.com/banan2114/dota2-minify/releases/latest) instead, because
+there is nothing to install over.
 
 Run the setup by hand and it recognises the copy already on the machine: it names the version
 it found and asks whether to update in place, reinstall over clean program files (leftover

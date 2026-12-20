@@ -11,7 +11,7 @@ from urllib.parse import unquote, urlparse
 from typing import Any, Dict, List, Optional
 
 import webview
-from core import base, config, constants, fs, output, utils
+from core import base, config, constants, fs, output, update, utils
 
 from ui.services import ConfigService, DialogService, ModService, PatchService, PluginService
 
@@ -28,6 +28,35 @@ class Api:
         self.config_service = ConfigService()
         self.plugin_service = PluginService()
         self.dialog_service = DialogService()
+        self._report_interrupted_update()
+
+    def _report_interrupted_update(self) -> None:
+        """Says so when the update that closed the app last time did not install.
+
+        The updater writes a marker before the window closes and the installer takes
+        over. Running the version that was supposed to be replaced means the handover
+        did not happen, and the log next to the marker is the only record of why.
+        """
+        try:
+            states = utils.read_states()
+            marker = states.get("pending_update")
+            if not isinstance(marker, dict):
+                return
+            if update.update_arrived(marker, base.VERSION):
+                utils.write_states("pending_update", None)
+                return
+            if marker.get("reported"):
+                return
+            message = update.pending_update_failure(states, base.VERSION, base.logs_dir)
+        except Exception:
+            return
+
+        if message:
+            output.add_text(message, msg_type="warning")
+            # Said once: a start that follows a failed attempt should not turn into a
+            # warning on every start until the user updates.
+            marker["reported"] = True
+            utils.write_states("pending_update", marker)
 
     def set_window(self, window: Any) -> None:
         self.patch_service.set_window(window)
@@ -156,10 +185,8 @@ class Api:
             webbrowser.open(base.github_latest)
             return False
 
-        import subprocess
         import tempfile
         import threading
-        import time
 
         from core import fs, log
 
@@ -185,25 +212,15 @@ class Api:
                 output.add_text("Update download failed.", msg_type="error")
                 return
 
-            fs.create_dirs(base.logs_dir)
-            update_log = os.path.abspath(os.path.join(base.logs_dir, f"update_{int(time.time())}.log"))
-
-            # The installer upgrades the existing installation in place: mods, config,
-            # downloaded tools and Workshop Tools are preserved (see scripts/installer.iss).
-            args = [
-                installer_path,
-                "/VERYSILENT",
-                "/SUPPRESSMSGBOXES",
-                "/CLOSEAPPLICATIONS",
-                "/NORESTART",
-                f"/LOG={update_log}",
-            ]
-            output.add_text("Installing update in the background. Your mods and settings are kept...")
+            # The setup is not started from here: it would be racing a Minify that is
+            # still holding its own files. The batch file waits for this process to be
+            # gone, installs silently, records what the setup returned and starts the
+            # app again - the window the user is looking at now is about to disappear.
             try:
-                subprocess.Popen(
-                    args,
-                    close_fds=True,
-                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
+                log_file = update.launch_restart(
+                    installer=installer_path,
+                    app_exe=update.current_app_executable(),
+                    logs_dir=base.logs_dir,
                 )
             except Exception as e:
                 log.write_crashlog(f"Failed to launch installer: {e}")
@@ -217,8 +234,12 @@ class Api:
                 output.emit_download_progress("app-update", installer_name, size, size, "error", str(e))
                 return
 
-            # Give the installer a moment to start before releasing file handles.
-            time.sleep(1.5)
+            marker = update.update_marker(clean_url, log_file)
+            if marker:
+                utils.write_states("pending_update", marker)
+
+            output.add_text("Closing Minify, installing the update and starting it again...")
+            # Nothing left to do in this process, and the setup is waiting for it to end.
             os._exit(0)
 
         threading.Thread(target=_update_thread, daemon=True).start()
