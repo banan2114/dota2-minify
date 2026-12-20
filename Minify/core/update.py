@@ -90,7 +90,11 @@ def restart_script(
         f"ping -n {max(1, settle_seconds) + 1} 127.0.0.1 >nul",
         ":install",
         f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
-        f'"%{_ENV_INSTALLER}%" ' + " ".join(_switches(visible)) + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
+        f'if not exist "%{_ENV_INSTALLER}%" goto noinstaller',
+        # `call`, so that a setup that is not an executable - a wrapper a packager made,
+        # or the batch file the tests use in its place - comes back here instead of
+        # taking the rest of this script with it when it ends.
+        f'call "%{_ENV_INSTALLER}%" ' + " ".join(_switches(visible)) + f' /DIR="%{_ENV_DIR}%" /LOG="%{_ENV_LOG}%"',
         "set result=%ERRORLEVEL%",
         f'echo exit=%result%>"%{_ENV_RESULT}%"',
         "goto relaunch",

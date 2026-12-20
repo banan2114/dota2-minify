@@ -67,6 +67,18 @@ def test_the_app_is_started_after_the_setup_finished():
     assert install.index("MINIFY_UPDATE_INSTALLER") < install.index("MINIFY_UPDATE_APP")
 
 
+def test_the_setup_is_called_so_the_script_gets_control_back():
+    """`cmd` running a batch file from a batch file does not return: the rest of the script
+    goes with it. The setup is an executable today, but the step that records its exit code
+    and puts the window back is worth being certain about rather than dependent on the
+    extension of a download."""
+
+    script = update.restart_script()
+    install = script[script.index(":install") :]
+
+    assert 'call "%MINIFY_UPDATE_INSTALLER%"' in install
+
+
 def test_the_setup_exit_code_is_recorded():
     script = update.restart_script()
 

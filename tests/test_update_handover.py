@@ -141,17 +141,33 @@ def test_the_retry_runs_a_visible_setup(stage):
 
 
 @WINDOWS_ONLY
-def test_the_script_runs_when_it_is_run_directly(stage):
-    """No detaching here: the same script, run in front of the test.
+def test_run_in_front_of_the_test_the_script_installs_and_records(stage):
+    """The same script without the detaching, so a failure here is the script and not the
+    hand-off. Also the only place the script's own return value is visible."""
 
-    If this passes and the detached one does not, the problem is the hand-off. If both
-    fail, it is the script - and the message carries everything needed to tell which,
-    because the only readable part of a Windows CI run is an annotation.
-    """
+    log_file = run_directly(stage)
+
+    assert update.setup_exit_code(log_file) == 0
+    assert (stage["dir"] / "installed.txt").exists()
+    assert wait_for(stage["dir"] / "relaunched.txt")
+
+
+@WINDOWS_ONLY
+def test_the_script_hands_back_the_setup_exit_code(stage):
+    stage["installer"].write_text("@echo off\r\nexit /b 5\r\n", encoding="ascii")
+
+    log_file = run_directly(stage, expected=5)
+
+    assert update.setup_exit_code(log_file) == 5
+
+
+def run_directly(stage, expected=0):
+    """Runs the script in front of the test with no pipes of its own: `cmd` waiting on a
+    pipe that a detached console still holds is a step that never ends."""
     script = stage["dir"] / "direct.cmd"
     script.write_text(update.restart_script(wait_seconds=4, settle_seconds=1), encoding="ascii", newline="")
-    log_file = str(stage["logs"] / "update_direct.log")
     stage["logs"].mkdir(exist_ok=True)
+    log_file = str(stage["logs"] / "update_direct.log")
     environment = dict(os.environ)
     environment.update(
         MINIFY_UPDATE_INSTALLER=str(stage["installer"]),
@@ -165,22 +181,8 @@ def test_the_script_runs_when_it_is_run_directly(stage):
         env=environment,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        text=True,
+        stderr=subprocess.DEVNULL,
         timeout=120,
     )
-    result = Path(log_file[:-4] + ".result")
-    everything = " | ".join(
-        [
-            f"script={script}",
-            f"returncode={completed.returncode}",
-            f"stderr={completed.stderr!r}",
-            f"result_file={result}",
-            f"result={result.read_text(encoding='ascii') if result.exists() else 'MISSING'}",
-            f"installed={(stage['dir'] / 'installed.txt').exists()}",
-            f"relaunched={(stage['dir'] / 'relaunched.txt').exists()}",
-            f"dir={sorted(os.listdir(stage['dir']))}",
-            "script_text=" + repr(update.restart_script(wait_seconds=4, settle_seconds=1)),
-        ]
-    )
-    assert result.exists() and "exit=" in result.read_text(encoding="ascii"), everything
+    assert completed.returncode == expected, f"the script returned {completed.returncode}"
+    return log_file
