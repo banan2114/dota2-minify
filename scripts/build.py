@@ -2,6 +2,7 @@
 """Cross-platform build script for Dota 2 Minify."""
 
 import argparse
+import importlib.util
 import os
 import platform
 import shutil
@@ -211,15 +212,23 @@ def run_npm_build(no_plugins: bool) -> None:
 
 def run_pyinstaller() -> None:
     log("Running PyInstaller...")
-    executable = "uv" if shutil.which("uv") else "pyinstaller"
     dist_path = str(REPO_ROOT / "scripts" / "dist")
     work_path = str(REPO_ROOT / "scripts" / "build")
     spec_path = str(REPO_ROOT / "scripts" / "Minify.spec")
+    args = ["--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
 
-    if executable == "uv":
-        cmd = ["uv", "run", "pyinstaller", "--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
+    # Prefer the interpreter that runs this script: it already is the environment the
+    # build was started from, and going through a second `uv run` re-resolves the
+    # project (and takes the environment lock) for no benefit.
+    if importlib.util.find_spec("PyInstaller") is not None:
+        cmd = [sys.executable, "-m", "PyInstaller", *args]
+    elif shutil.which("uv"):
+        cmd = ["uv", "run", "pyinstaller", *args]
+    elif shutil.which("pyinstaller"):
+        cmd = ["pyinstaller", *args]
     else:
-        cmd = ["pyinstaller", "--noconfirm", "--distpath", dist_path, "--workpath", work_path, spec_path]
+        log("Error: PyInstaller is not available. Run this through `uv run python scripts/build.py`.")
+        sys.exit(1)
 
     result = subprocess.run(cmd, cwd=REPO_ROOT / "scripts")
     if result.returncode != 0:

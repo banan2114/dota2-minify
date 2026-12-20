@@ -104,6 +104,9 @@ jobs:
     timeout-minutes: 45
     env:
       PYTHONUNBUFFERED: "1"
+      # uv sync already ran; skipping the second resolve keeps `uv run` from taking the
+      # environment lock again for every build stage.
+      UV_NO_SYNC: "1"
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -128,11 +131,19 @@ jobs:
       - name: Stage the Rust VPK helper
         shell: bash
         run: cp rust/minify-vpk/target/release/minify-vpk.exe Minify/bin/minify-vpk.exe
+      # Each stage is a separate, time-boxed step: a stall then fails in minutes and names
+      # the stage that stalled, instead of burning the whole job on one opaque step.
+      - name: Check the freeze toolchain
+        timeout-minutes: 5
+        run: uv run python -c "import PyInstaller; print('PyInstaller', PyInstaller.__version__)"
       - name: Build the web interface
+        timeout-minutes: 10
         run: uv run python scripts/build.py --skip-pyinstaller --skip-assets
       - name: Freeze the application with PyInstaller
+        timeout-minutes: 20
         run: uv run python scripts/build.py --skip-npm --skip-assets
       - name: Package release assets
+        timeout-minutes: 10
         run: uv run python scripts/build.py --skip-npm --skip-pyinstaller
       - name: Upload unsigned Windows bundle
         uses: actions/upload-artifact@v4
