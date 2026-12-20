@@ -1,10 +1,11 @@
 import json
+import os
 import threading
 import time
 from typing import Any, Dict, List
 
 import patch
-from core import output
+from core import base, output, timing
 from patch import status as patch_status
 
 
@@ -79,9 +80,12 @@ class PatchService:
                 pass
 
         def run_patch_thread() -> None:
+            timing.reset()
             try:
                 patch.patcher()
             finally:
+                for line in timing.write_report(os.path.join(base.logs_dir, "timings.log")):
+                    output.add_text(line)
                 patch_status.invalidate()
                 self._is_patching = False
                 if self._window:

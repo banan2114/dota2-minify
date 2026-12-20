@@ -29,7 +29,7 @@ import helper
 import patch
 import typer
 import ui
-from core import base, constants, mods_shared, utils
+from core import base, constants, mods_shared, timing, utils
 from core import config as _config
 
 app = typer.Typer(
@@ -120,7 +120,12 @@ def run_patch(
     """Run a patch."""
     _apply_paths(config_path, mods_path)
     print("Starting patch process...")
-    patch.patcher(number=number, mods_string=mods_string)
+    timing.reset()
+    try:
+        patch.patcher(number=number, mods_string=mods_string)
+    finally:
+        for line in timing.write_report(os.path.join(base.logs_dir, "timings.log")):
+            print(line)
 
 
 @app.command(

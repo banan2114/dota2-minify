@@ -7,7 +7,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import vpk
-from core import base, config, constants, fs, log, output, utils
+from core import base, config, constants, fs, log, output, timing, utils
 
 DEFAULT_VPK_CHUNK_SIZE = 100 * 1024 * 1024
 VPK_ARCHIVE_MD5_CHUNK_SIZE = 1024 * 1024
@@ -167,6 +167,7 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
         f.write(file_checksum.digest())
 
 
+@timing.timed("vpk extract")
 def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
     if isinstance(paths, str):
         paths = [paths]
@@ -189,6 +190,7 @@ def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
         executor.map(extract_file, paths)
 
 
+@timing.timed("vpk dump")
 def dump(vpk_obj, output_dir, check_exists=True):
     for filepath in vpk_obj:
         # Sanitize filepath to prevent invalid characters or quotes

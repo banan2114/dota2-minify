@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import vpk
-from core import base, config, constants, fs, log, mods_shared, output, utils
+from core import base, config, constants, fs, log, mods_shared, output, timing, utils
 from patch import manifest_utils, validators
 
 compiler_filepicker_path = ""
@@ -91,7 +91,8 @@ def compile_assets(input_path=None, output_path=None, pak_path=None):
             else:
                 shutil.copy(os.path.join(input_path, item), constants.minify_dota_compile_input_path)
 
-        compile()
+        with timing.phase("resourcecompiler"):
+            compile()
 
         fs.create_dirs(constants.minify_dota_compile_output_path)
         shutil.copytree(os.path.join(constants.minify_dota_compile_output_path), output_path)

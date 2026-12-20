@@ -15,7 +15,7 @@ import vpk
 
 import conditions
 import helper
-from core import base, config, constants, fs, log, mods_shared, output, registry, steam, utils
+from core import base, config, constants, fs, log, mods_shared, output, registry, steam, timing, utils
 
 from patch import (
     blacklist,
@@ -339,7 +339,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 dirs_exist_ok=True,
             )
 
-            helper.compile()
+            with timing.phase("resourcecompiler"):
+                helper.compile()
         helper.bulk_exec_script("after_recompile", mods=script_mods)
 
         if replacer_source_extracts:
@@ -363,11 +364,12 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         fs.create_dirs(helper.output_path)
         output.add_text("&compiling_terminal")
-        vpk_utils.pack(
-            constants.minify_dota_compile_output_path,
-            os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk"),
-            chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
-        )
+        with timing.phase("vpk pack"):
+            vpk_utils.pack(
+                constants.minify_dota_compile_output_path,
+                os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk"),
+                chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
+            )
 
         # ---------------------------------- STEP 7 ---------------------------------- #
         # -------------------------- Clean paths and inform -------------------------- #

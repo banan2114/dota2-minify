@@ -1,0 +1,83 @@
+"""Tests for the patch timing collector that decides what is worth moving to Rust."""
+
+from core import timing
+
+
+def test_repeated_phases_are_summed(tmp_path):
+    timing.reset()
+    timing.record("vpk dump", 1.5)
+    timing.record("vpk dump", 0.5)
+    timing.record("resourcecompiler", 3.0)
+
+    report = timing.as_report()
+
+    assert report[0].startswith("resourcecompiler: 3.0s (60%, 1x)")
+    assert report[1].startswith("vpk dump: 2.0s (40%, 2x)")
+
+
+def test_phase_measurement_lands_in_the_report():
+    timing.reset()
+    with timing.phase("vpk pack"):
+        pass
+
+    assert any(line.startswith("vpk pack:") for line in timing.as_report())
+
+
+def test_decorator_keeps_the_return_value():
+    timing.reset()
+
+    @timing.timed("scripts")
+    def add(a, b):
+        return a + b
+
+    assert add(2, 3) == 5
+    assert any(line.startswith("scripts:") for line in timing.as_report())
+
+
+def test_a_failed_phase_is_still_measured():
+    timing.reset()
+    try:
+        with timing.phase("failing"):
+            raise RuntimeError("boom")
+    except RuntimeError:
+        pass
+
+    assert any(line.startswith("failing:") for line in timing.as_report())
+
+
+def test_report_survives_an_empty_window():
+    timing.reset()
+
+    assert timing.as_report() == []
+
+
+def test_reset_starts_a_new_window():
+    timing.reset()
+    timing.record("vpk dump", 3.0)
+    timing.reset()
+
+    assert timing.as_report() == []
+
+
+def test_report_is_appended_to_a_file(tmp_path):
+    timing.reset()
+    log_path = tmp_path / "logs" / "timings.log"
+
+    timing.record("vpk pack", 4.0)
+    first = timing.write_report(str(log_path))
+    timing.reset()
+    timing.record("vpk dump", 1.0)
+    second = timing.write_report(str(log_path))
+
+    content = log_path.read_text(encoding="utf-8")
+    assert content.count("# ") == 2
+    assert first[0].startswith("vpk pack: 4.0s")
+    assert second[0].startswith("vpk dump: 1.0s")
+
+
+def test_an_empty_window_writes_nothing(tmp_path):
+    timing.reset()
+    log_path = tmp_path / "timings.log"
+
+    assert timing.write_report(str(log_path)) == []
+    assert not log_path.exists()
