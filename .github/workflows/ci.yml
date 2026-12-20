@@ -82,6 +82,17 @@ jobs:
       - name: Run the crate tests
         run: cargo test
 
+      - name: Build the helper binary
+        run: cargo build
+
+      - name: Locate the built binary
+        working-directory: .
+        shell: bash
+        run: |
+          ls -l rust/minify-vpk/target/debug 2>&1 | head -20 | while IFS= read -r line; do
+            echo "::warning title=target-debug::${line}"
+          done
+
       - name: Install Python for the cross-check
         uses: astral-sh/setup-uv@v5
         with:
