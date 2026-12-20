@@ -1,5 +1,6 @@
 """Tests for filesystem/download/log helpers that used to lose data or leak paths."""
 
+import hashlib
 import io
 import zipfile
 from pathlib import Path
@@ -54,6 +55,30 @@ def test_download_file_keeps_complete_body(tmp_path, monkeypatch):
 
     assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False) is True
     assert target.read_bytes() == b"abcdefghij"
+
+
+def test_download_file_verifies_the_published_checksum(tmp_path, monkeypatch):
+    payload = b"installer-bytes"
+    good = hashlib.sha256(payload).hexdigest()
+
+    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: _FakeResponse([payload], total_size=len(payload)))
+
+    target = tmp_path / "Minify-Setup.exe"
+    assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False, expected_sha256=good)
+
+    # A digest that does not match the body must never leave a runnable file behind.
+    other = tmp_path / "second.exe"
+    assert (
+        fs.download_file(
+            "https://example.invalid/setup.exe",
+            str(other),
+            emit_progress=False,
+            expected_sha256="0" * 64,
+        )
+        is False
+    )
+    assert not other.exists()
+    assert not (tmp_path / "second.exe.part").exists()
 
 
 def test_extract_archive_skips_entries_outside_the_target(tmp_path):

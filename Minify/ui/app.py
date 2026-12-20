@@ -138,7 +138,7 @@ class Api:
             return "linux"
         return "portable" if Api.is_portable() else "installed"
 
-    def perform_update(self, url: str) -> bool:
+    def perform_update(self, url: str, sha256: Optional[str] = None) -> bool:
         # Without a setup executable (portable copy, Linux, or only a release page link)
         # the safe path is to let the user download the matching package manually.
         if not base.is_win or self.is_portable() or not url.split("?")[0].lower().endswith(".exe"):
@@ -169,6 +169,7 @@ class Api:
                 name=installer_name,
                 task_id="app-update",
                 emit_progress=True,
+                expected_sha256=sha256,
             )
 
             if not (success and os.path.exists(installer_path)):

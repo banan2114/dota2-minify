@@ -36,6 +36,8 @@ export async function getInstallKind(): Promise<InstallKind> {
 interface ReleaseAsset {
   name?: string;
   browser_download_url?: string;
+  /** `sha256:<hex>` for assets uploaded recently. */
+  digest?: string;
 }
 
 /**
@@ -179,10 +181,15 @@ export async function checkForUpdates(
         }
 
         let downloadUrl = "";
+        let downloadSha256: string | undefined;
         if (Array.isArray(rel.assets)) {
           const chosen = pickReleaseAsset(rel.assets, installKind);
           if (chosen?.browser_download_url) {
             downloadUrl = chosen.browser_download_url;
+          }
+          // GitHub reports `sha256:<hex>`; anything else is left unverified.
+          if (typeof chosen?.digest === "string" && chosen.digest.toLowerCase().startsWith("sha256:")) {
+            downloadSha256 = chosen.digest.slice("sha256:".length).trim();
           }
         }
 
@@ -193,6 +200,7 @@ export async function checkForUpdates(
           body: rel.body || "",
           releaseUrl: rel.html_url || `${RELEASES_PAGE}/${tag}`,
           downloadUrl: downloadUrl || rel.html_url,
+          downloadSha256,
           isPrerelease: isPre,
           publishedAt: rel.published_at,
         };

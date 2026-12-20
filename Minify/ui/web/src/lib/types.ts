@@ -23,6 +23,8 @@ export interface UpdateInfo {
   body: string;
   releaseUrl: string;
   downloadUrl?: string;
+  /** SHA-256 of the asset, as published by the release API (`digest`), without the prefix. */
+  downloadSha256?: string;
   isPrerelease: boolean;
   publishedAt?: string;
 }

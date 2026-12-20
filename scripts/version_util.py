@@ -52,14 +52,21 @@ def generate_metadata(output_dir: str | None = None):
             content = f.read()
             match = re.search(r'^VERSION = ["\'](.*)["\']', content, re.M)
             version = match.group(1) if match else "1.0"
+            # Fork builds carry a marker (see `base.BUILD_TAG`) that belongs in the file
+            # names and the displayed version, but not in the upstream number.
+            build_match = re.search(r'^BUILD_TAG = ["\'](.*)["\']', content, re.M)
+            build_tag = build_match.group(1) if build_match else ""
     except Exception as e:
         print(f"Error reading version: {e}")
         version = "1.0"
+        build_tag = ""
 
-    print(f"Generating metadata for version: {version}")
+    display_version = f"{version}-{build_tag}" if build_tag else version
+
+    print(f"Generating metadata for version: {display_version}")
 
     # Prune RC for numeric version parts (e.g. 1.13rc7 -> 1.13.0.0, 1.13.1rc7 -> 1.13.1.0)
-    clean_v = re.sub(r"rc.*", "", version)
+    clean_v = re.sub(r"rc.*", "", display_version)
     parts = clean_v.split(".")
     v_list = [0, 0, 0, 0]
     for i in range(min(len(parts), 4)):
@@ -70,17 +77,17 @@ def generate_metadata(output_dir: str | None = None):
 
     # Save PyInstaller FFI file
     flags = 0x0
-    if "rc" in version:
+    if "rc" in display_version:
         flags = 0x2
 
-    content_main = ffi_generator(v_list, version, flags)
+    content_main = ffi_generator(v_list, display_version, flags)
     with open(os.path.join(output_dir, "ffi_main.txt"), "w", encoding="utf-8") as f:
         f.write(content_main)
 
     # Save Inno Setup version file
     v_dotted = ".".join(str(p) for p in v_list)
     with open(os.path.join(output_dir, "version_info.iss"), "w", encoding="utf-8") as f:
-        f.write(f'#define AppVersion "{version}"\n')
+        f.write(f'#define AppVersion "{display_version}"\n')
         f.write(f'#define NumericVersion "{v_dotted}"\n')
 
     print(f"Numeric version: {v_dotted}")

@@ -1,5 +1,6 @@
 "Filesystem access"
 
+import hashlib
 import os
 import shlex
 import shutil
@@ -193,6 +194,7 @@ def download_file(
     task_id: Optional[str] = None,
     timeout: float = 30.0,
     retries: int = 1,
+    expected_sha256: Optional[str] = None,
 ) -> bool:
     """
     Downloads a file from url to target_path using requests.
@@ -243,6 +245,19 @@ def download_file(
             # short file as a failure so a truncated installer is never launched.
             if total_size and encoding_is_identity and downloaded < total_size:
                 raise IOError(f"incomplete download: received {downloaded} of {total_size} bytes")
+
+            # The release API publishes a digest per asset. Checking it is what stops a
+            # corrupted or substituted download from ending up being executed.
+            if expected_sha256:
+                digest = hashlib.sha256()
+                with open(part_path, "rb") as handle:
+                    for block in iter(lambda: handle.read(1024 * 1024), b""):
+                        digest.update(block)
+                actual_sha256 = digest.hexdigest()
+                if actual_sha256 != expected_sha256.strip().lower():
+                    raise IOError(
+                        f"checksum mismatch: expected {expected_sha256[:16]}..., received {actual_sha256[:16]}..."
+                    )
 
             if emit_progress:
                 output.emit_download_progress(task_id, file_name, downloaded, total_size, "finished")

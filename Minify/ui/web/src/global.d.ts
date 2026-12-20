@@ -25,7 +25,7 @@ declare global {
         is_debug_env: () => Promise<boolean>;
         is_frozen: () => Promise<boolean>;
         get_version: () => Promise<string>;
-        perform_update: (url: string) => Promise<boolean>;
+        perform_update: (url: string, sha256?: string) => Promise<boolean>;
         get_mods: () => Promise<
           Array<{
             name: string;

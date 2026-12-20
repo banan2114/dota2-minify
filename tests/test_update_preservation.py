@@ -120,6 +120,19 @@ def test_import_legacy_mods_without_backups_is_a_noop(update_env):
     assert api.import_legacy_mods(True) == {"migrated": [], "backed_up": [], "removed": []}
 
 
+def test_version_util_puts_the_fork_marker_in_the_installer_version(tmp_path):
+    """File names and the uninstall entry carry the fork build, the numeric part stays sane."""
+    import version_util
+
+    version_util.generate_metadata(str(tmp_path))
+    defines = (tmp_path / "version_info.iss").read_text(encoding="utf-8")
+
+    assert f'#define AppVersion "{base.DISPLAY_VERSION}"' in defines
+    numeric = next(line for line in defines.splitlines() if line.startswith("#define NumericVersion"))
+    parts = numeric.split('"')[1].split(".")
+    assert len(parts) == 4 and all(part.isdigit() for part in parts)
+
+
 def test_display_version_keeps_the_upstream_number():
     # Community mods are matched against `VERSION` by exact string, so the fork marker
     # must never leak into it: only the displayed version may carry the suffix.
