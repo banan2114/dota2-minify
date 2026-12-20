@@ -118,6 +118,13 @@ jobs:
         run: |
           cd Minify/ui/web
           npm ci
+      # The app uses this helper for VPK work when it is present; scripts/Minify.spec
+      # already ships everything under Minify/bin, so staging the binary is enough.
+      - name: Build the Rust VPK helper
+        run: cargo build --release --manifest-path rust/minify-vpk/Cargo.toml
+      - name: Stage the Rust VPK helper
+        shell: bash
+        run: cp rust/minify-vpk/target/release/minify-vpk.exe Minify/bin/minify-vpk.exe
       - name: Build executable and package release assets
         run: uv run python scripts/build.py
       - name: Upload unsigned Windows bundle
