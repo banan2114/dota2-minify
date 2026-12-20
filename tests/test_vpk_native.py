@@ -105,9 +105,9 @@ def test_vpk_utils_extract_falls_back_when_the_helper_refuses(tmp_path):
     with mock_patch("patch.vpk_utils.output.add_text") as add_text:
         vpk_utils.extract(opened, ["a.txt", "missing.txt"], str(target))
 
-    # The Python reader extracts what exists, warns about the rest and writes nothing else.
+    # The Python reader announces every path it looks at and warns about the missing one.
     assert (target / "a.txt").read_bytes() == b"hello minify\n"
-    assert _extracted_lines(add_text) == ["a.txt"]
+    assert _extracted_lines(add_text) == ["a.txt", "missing.txt"]
 
 
 @needs_binary
