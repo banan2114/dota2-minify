@@ -210,37 +210,3 @@ def run_directly(stage, expected=0):
     assert result.exists(), state
     assert update.setup_exit_code(log_file) == expected, state
     return log_file
-
-
-@WINDOWS_ONLY
-def test_experiment_spawn(stage):
-    """Temporary: did the detached cmd run, and with what exit code."""
-    notes = []
-    for name, flags in {
-        "detached_group": getattr(subprocess, "DETACHED_PROCESS", 0)
-        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-        "no_window": getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        "plain": 0,
-    }.items():
-        marker = stage["dir"] / f"{name}.txt"
-        script = stage["dir"] / f"{name}.cmd"
-        script.write_text(
-            f'@echo off\r\n>"{marker}" echo variant={name}\r\nexit /b 7\r\n', encoding="ascii", newline=""
-        )
-        try:
-            process = subprocess.Popen(
-                [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(script)],
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                close_fds=True,
-                creationflags=flags,
-            )
-            code = process.wait(timeout=60)
-            notes.append(f"{name}=ran code={code} marker={'YES' if marker.exists() else 'NO'}")
-        except OSError as error:
-            notes.append(f"{name}=raised {error}")
-        except subprocess.TimeoutExpired:
-            notes.append(f"{name}=hung")
-            process.kill()
-    assert "marker=NO" not in " ".join(notes), " | ".join(notes)
