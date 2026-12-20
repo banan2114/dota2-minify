@@ -135,7 +135,7 @@ fn hash_blocks_cross_file_boundaries() {
     let second = vec![8; 100];
     builder.add_bytes("a", &first).unwrap();
     builder.add_bytes("b", &second).unwrap();
-    let mut data = first;
+    let mut data = first.clone();
     data.extend(second);
     // Data embedded in the directory file has no chunk table of its own.
     let embedded = tmp.0.join("embedded.vpk");
@@ -147,7 +147,7 @@ fn hash_blocks_cross_file_boundaries() {
         .unwrap()
         .read_entry("a", &mut read)
         .unwrap();
-    assert_eq!(read, data);
+    assert_eq!(read, first);
     let external = tmp.0.join("external_dir.vpk");
     builder.write(&external, Some(2_000_000)).unwrap();
     check_chunk_hashes(&external, &[(0, data)]);
