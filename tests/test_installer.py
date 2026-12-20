@@ -191,3 +191,15 @@ def test_a_comment_does_not_open_a_second_one():
             depth = 1
         elif char == "}":
             depth = 0
+
+
+def test_a_silent_install_does_not_start_the_app_itself():
+    """The updater runs the setup with /VERYSILENT while the app is closed and starts it
+    again from its own script; without `skipifsilent` the setup would open a second one."""
+
+    runs = section("Run")
+
+    assert runs, "no [Run] section"
+    launch = [line for line in runs if "Minify.exe" in line]
+    assert launch, "the setup does not start the app after a manual install"
+    assert all("skipifsilent" in line for line in launch)

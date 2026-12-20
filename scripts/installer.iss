@@ -108,9 +108,10 @@ Name: "{autoprograms}\{#AppName}\{#AppName}"; Filename: "{app}\Minify.exe"; Task
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Minify.exe"; Tasks: desktopicon
 
 [Run]
-; `postinstall` also runs in silent mode, so an update started from inside the app brings
-; it back afterwards: the app closes itself before handing over to the installer.
-Filename: "{app}\Minify.exe"; Description: "{cm:LaunchProgram,Dota2-Minify}"; Flags: nowait postinstall
+; `skipifsilent`: an update started from inside the app is installed while the app is
+; closed, and the batch file that runs the setup starts it again afterwards - letting the
+; setup do it too would put two windows on the screen.
+Filename: "{app}\Minify.exe"; Description: "{cm:LaunchProgram,Dota2-Minify}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 const

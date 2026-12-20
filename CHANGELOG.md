@@ -5,6 +5,24 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.2.1] - 2026-12-20
+
+### Fixed
+
+- Updating from the app no longer leaves the old version running. The setup used to be
+  started while Minify was still closing, then given 1.5 seconds and left to whatever it
+  decided; when it could not have the files it exited without a window, and nothing said
+  so. A small batch file now waits until no `Minify.exe` is running, installs silently,
+  writes the setup's exit code and log to `logs/`, and starts the app again - the new one
+  on success, the old one when the install failed. The setup's own `[Run]` entry no longer
+  starts a second copy in silent mode.
+- A start that follows an update which did not take reports it once, in the terminal, with
+  the setup's exit code and the name of its log.
+
+### Changed
+
+- The update button says what it does now: **Update & Restart**.
+
 ## [3.2.0] - 2026-12-20
 
 ### Added
