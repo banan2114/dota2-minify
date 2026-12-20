@@ -5,6 +5,17 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.2.3] - 2026-12-20
+
+### Fixed
+
+- The time under the step that is running counts up now. It sat on 0.0s for the whole stage
+  and jumped to the real number when the step ended: the component kept a clock, but the
+  template called a formatter that read that clock inside itself, and Svelte redraws an
+  expression only when a variable the expression mentions changes - the ticking value was
+  named nowhere. The template passes it in, so a fifteen-second stage is timed while it
+  runs, and the finished number still comes from the run itself.
+
 ## [3.2.2] - 2026-12-20
 
 ### Fixed
