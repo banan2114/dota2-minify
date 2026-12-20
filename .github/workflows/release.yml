@@ -49,6 +49,48 @@ on:
         type: boolean
         default: false
 
+  workflow_call:
+    inputs:
+      release_name:
+        description: "Tag name of the release to publish"
+        required: true
+        type: string
+      prerelease:
+        description: "Whether or not release candidate"
+        required: false
+        type: string
+        default: "true"
+      signing_policy:
+        description: "Signing policy"
+        required: false
+        type: string
+        default: "test-signing"
+      upload_artifacts:
+        description: "Upload built packages as workflow artifacts"
+        required: false
+        type: boolean
+        default: false
+      build_installer:
+        description: "Build the Windows installer"
+        required: false
+        type: boolean
+        default: true
+      build_portable:
+        description: "Build the Windows portable executable"
+        required: false
+        type: boolean
+        default: true
+      build_linux:
+        description: "Build the Linux package"
+        required: false
+        type: boolean
+        default: false
+      skip_signpath:
+        description: "Skip SignPath signing and publish unsigned Windows binaries"
+        required: false
+        type: boolean
+        default: true
+
 permissions:
   contents: write
   pages: write
@@ -279,18 +321,6 @@ jobs:
             ${{ inputs.build_portable && 'scripts/Minify-Portable-*.exe' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish Codeberg release
-        if: ${{ !inputs.upload_artifacts }}
-        continue-on-error: true
-        uses: akkuman/gitea-release-action@v1
-        with:
-          server_url: https://codeberg.org
-          token: ${{ secrets.CODEBERG_TOKEN }}
-          tag_name: ${{ inputs.release_name }}
-          files: |
-            ${{ inputs.build_installer && 'scripts/Minify-Setup-*.exe' || '' }}
-            ${{ inputs.build_portable && 'scripts/Minify-Portable-*.exe' || '' }}
-          prerelease: ${{ inputs.prerelease }}
 
   build-linux:
     if: ${{ inputs.build_linux }}
@@ -328,17 +358,6 @@ jobs:
           files: "${{ inputs.release_name }}-linux.zip"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish Codeberg release
-        if: ${{ !inputs.upload_artifacts }}
-        continue-on-error: true
-        uses: akkuman/gitea-release-action@v1
-        with:
-          server_url: https://codeberg.org
-          token: ${{ secrets.CODEBERG_TOKEN }}
-          tag_name: ${{ inputs.release_name }}
-          files: "${{ inputs.release_name }}-linux.zip"
-          prerelease: ${{ inputs.prerelease }}
-
       - name: Upload Linux package as workflow artifact
         if: ${{ inputs.upload_artifacts }}
         uses: actions/upload-artifact@v4

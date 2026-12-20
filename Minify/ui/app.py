@@ -147,7 +147,7 @@ class Api:
         if not base.is_win or self.is_portable() or not url.split("?")[0].lower().endswith(".exe"):
             import webbrowser
 
-            webbrowser.open(base.github_io)
+            webbrowser.open(base.github_latest)
             return False
 
         import subprocess

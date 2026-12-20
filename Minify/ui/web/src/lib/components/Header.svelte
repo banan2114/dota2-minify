@@ -109,11 +109,11 @@
       <button
         type="button"
         class="header-link-btn"
-        on:click={() => openExternal("https://egezenn.github.io/dota2-minify")}
-        title="GitHub IO"
-        aria-label="GitHub IO"
+        on:click={() => openExternal("https://github.com/banan2114/dota2-minify/releases")}
+        title="Releases"
+        aria-label="Releases"
       >
-        <img src={ghIcon} alt="GitHub IO" class="header-link-icon gh-icon" />
+        <img src={ghIcon} alt="Releases" class="header-link-icon gh-icon" />
       </button>
 
       <button
@@ -150,10 +150,10 @@
         type="button"
         class="header-link-btn"
         on:click={() => openExternal("https://buymeacoffee.com/egezenn")}
-        title="BuyMeACoffee"
-        aria-label="BuyMeACoffee"
+        title="Support the original author"
+        aria-label="Support the original author"
       >
-        <img src={bmcIcon} alt="BuyMeACoffee" class="header-link-icon" />
+        <img src={bmcIcon} alt="Support the original author" class="header-link-icon" />
       </button>
     </div>
 

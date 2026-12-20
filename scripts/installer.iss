@@ -33,7 +33,7 @@ VersionInfoVersion={#NumericVersion}
 VersionInfoDescription={#AppName} Setup
 VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#NumericVersion}
-VersionInfoCopyright=Copyright (C) 2026 Egezenn
+VersionInfoCopyright=Copyright (C) 2026 Egezenn; unofficial fork build by banan2114
 
 [InstallDelete]
 ; Only throw away leftovers of an interrupted patch run. Everything the user owns

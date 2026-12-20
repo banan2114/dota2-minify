@@ -26,7 +26,7 @@ is_mac = True if OS == "Darwin" else False
 FROZEN = getattr(sys, "frozen", False)
 HEADLESS = True
 
-OWNER = "Egezenn"
+OWNER = "banan2114"
 REPO = "dota2-minify"
 
 
@@ -121,4 +121,3 @@ discord = "https://discord.com/invite/9867CPv7cy"
 telegram = "https://t.me/dota2minify"
 github = f"https://github.com/{OWNER}/{REPO}"
 github_latest = github + "/releases/latest"
-github_io = f"https://{OWNER}.github.io/{REPO}"

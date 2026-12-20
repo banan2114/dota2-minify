@@ -1,3 +1,13 @@
+# Unofficial fork
+
+This repository is an unofficial fork of [Egezenn/dota2-minify](https://github.com/Egezenn/dota2-minify). The original code, the mods and the documentation are his work; this fork only carries fixes on top of it, published as is.
+
+What is different here: releases come from this repository only, the updater downloads from here and checks the checksum of what it gets, and updating or uninstalling no longer throws away your mods, config and downloaded tools.
+
+If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues) instead of the original project. The original author is not involved in this fork; if you want to support him, his links are in the badges below.
+
+---
+
 <div align="center">
 
 # [Dota2 Minify](https://egezenn.github.io/dota2-minify)
