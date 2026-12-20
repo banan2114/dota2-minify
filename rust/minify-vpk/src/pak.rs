@@ -446,6 +446,10 @@ impl BlockHashes {
     }
 
     fn update(&mut self, mut data: &[u8]) {
+        // Embedded data is not hashed at all, so `used` stays put instead of filling up.
+        if self.archive.is_none() {
+            return;
+        }
         while !data.is_empty() {
             let n = data.len().min(HASH_BLOCK as usize - self.used as usize);
             self.hash.update(&data[..n]);

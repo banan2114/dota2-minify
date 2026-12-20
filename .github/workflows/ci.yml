@@ -58,6 +58,8 @@ jobs:
   # yet, so this job only has to prove the crate builds and its tests pass.
   rust:
     runs-on: ${{ matrix.os }}
+    # A hanging test must not hold a runner for hours.
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
