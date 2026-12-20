@@ -145,9 +145,8 @@ def test_run_in_front_of_the_test_the_script_installs_and_records(stage):
     """The same script without the detaching, so a failure here is the script and not the
     hand-off. Also the only place the script's own return value is visible."""
 
-    log_file = run_directly(stage)
+    run_directly(stage, expected=0)
 
-    assert update.setup_exit_code(log_file) == 0
     assert (stage["dir"] / "installed.txt").exists()
     assert wait_for(stage["dir"] / "relaunched.txt")
 
@@ -156,9 +155,7 @@ def test_run_in_front_of_the_test_the_script_installs_and_records(stage):
 def test_the_script_hands_back_the_setup_exit_code(stage):
     stage["installer"].write_text("@echo off\r\nexit /b 5\r\n", encoding="ascii")
 
-    log_file = run_directly(stage, expected=5)
-
-    assert update.setup_exit_code(log_file) == 5
+    run_directly(stage, expected=5)
 
 
 def run_directly(stage, expected=0):
@@ -198,4 +195,5 @@ def run_directly(stage, expected=0):
     )
     assert completed.returncode == expected, state
     assert result.exists(), state
+    assert update.setup_exit_code(log_file) == expected, state
     return log_file
