@@ -7,14 +7,7 @@
   import ModGrid from "./lib/components/ModGrid.svelte";
   import Terminal from "./lib/components/Terminal.svelte";
   import Settings from "./lib/components/Settings.svelte";
-  import type {
-    DownloadItem,
-    Announcement,
-    UpdateInfo,
-    UpdateFailure,
-    PatchStatus,
-    PatchStep,
-  } from "./lib/types";
+  import type { DownloadItem, Announcement, UpdateInfo, UpdateFailure, PatchStatus, PatchStep } from "./lib/types";
   import DownloadNotification from "./lib/components/DownloadNotification.svelte";
   import UninstallModal from "./lib/components/UninstallModal.svelte";
   import AnnouncementModal from "./lib/components/AnnouncementModal.svelte";
@@ -701,14 +694,14 @@
   />
 
   <UpdateFailureModal
-  isOpen={showUpdateFailureModal}
-  failure={updateFailure}
-  onRetry={handleRetryUpdate}
-  onReleases={handleUpdateFailureReleases}
-  onDismiss={handleUpdateFailureDismiss}
-/>
+    isOpen={showUpdateFailureModal}
+    failure={updateFailure}
+    onRetry={handleRetryUpdate}
+    onReleases={handleUpdateFailureReleases}
+    onDismiss={handleUpdateFailureDismiss}
+  />
 
-<UpdateModal
+  <UpdateModal
     isOpen={showUpdateModal}
     updateInfo={pendingUpdate}
     {downloads}
