@@ -214,33 +214,33 @@ def run_directly(stage, expected=0):
 
 @WINDOWS_ONLY
 def test_experiment_spawn(stage):
-    """Temporary: which way of starting a detached process works here."""
-    variants = {
+    """Temporary: did the detached cmd run, and with what exit code."""
+    notes = []
+    for name, flags in {
         "detached_group": getattr(subprocess, "DETACHED_PROCESS", 0)
         | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-        "detached_only": getattr(subprocess, "DETACHED_PROCESS", 0),
         "no_window": getattr(subprocess, "CREATE_NO_WINDOW", 0),
         "plain": 0,
-    }
-    notes = []
-    for name, flags in variants.items():
-        target = stage["dir"] / f"{name}.txt"
+    }.items():
+        marker = stage["dir"] / f"{name}.txt"
+        script = stage["dir"] / f"{name}.cmd"
+        script.write_text(
+            f'@echo off\r\n>"{marker}" echo variant={name}\r\nexit /b 7\r\n', encoding="ascii", newline=""
+        )
         try:
-            subprocess.Popen(
-                [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", f'>"{target}" echo variant={name}'],
+            process = subprocess.Popen(
+                [os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", str(script)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 close_fds=True,
                 creationflags=flags,
             )
-            notes.append(f"{name}=spawned")
+            code = process.wait(timeout=60)
+            notes.append(f"{name}=ran code={code} marker={'YES' if marker.exists() else 'NO'}")
         except OSError as error:
             notes.append(f"{name}=raised {error}")
-    time.sleep(6)
-    for name in variants:
-        path = stage["dir"] / f"{name}.txt"
-        notes.append(
-            f"{name}:{'MISSING' if not path.exists() else path.read_text(encoding='ascii', errors='replace')!r}"
-        )
-    assert all("variant=" in note for note in notes), " | ".join(notes)
+        except subprocess.TimeoutExpired:
+            notes.append(f"{name}=hung")
+            process.kill()
+    assert "marker=NO" not in " ".join(notes), " | ".join(notes)
