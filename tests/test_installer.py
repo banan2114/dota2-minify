@@ -157,3 +157,37 @@ def test_translations_keep_the_same_placeholders():
                 broken.setdefault(key, []).append(f"{language}: {placeholders} != {expected}")
 
     assert not broken, broken
+
+
+def code_section():
+    start = re.search(r"^\[Code\]$", SOURCE, re.MULTILINE)
+    assert start, "no [Code] section"
+    return SOURCE[start.end() :]
+
+
+def test_comments_in_code_use_pascal_syntax():
+    """`;` starts a comment in the [Setup] sections but separates statements in [Code],
+    where a comment is `{...}`. Both mistakes cost a Windows round trip to find."""
+
+    offenders = [
+        f"{number}: {line.strip()}"
+        for number, line in enumerate(code_section().splitlines(), 1)
+        if line.strip().startswith(";")
+    ]
+
+    assert not offenders, offenders
+
+
+def test_a_comment_does_not_open_a_second_one():
+    """`{app}` inside a `{ ... }` comment closes it halfway and the rest becomes code."""
+
+    text = re.sub(r"'[^'\n]*'", "", code_section())
+    depth = 0
+    for offset, char in enumerate(text):
+        if char == "{":
+            if depth:
+                line = text.count("\n", 0, offset) + 1
+                raise AssertionError(f"a brace comment is opened inside another one at code line {line}")
+            depth = 1
+        elif char == "}":
+            depth = 0

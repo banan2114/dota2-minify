@@ -114,8 +114,8 @@ Filename: "{app}\Minify.exe"; Description: "{cm:LaunchProgram,Dota2-Minify}"; Fl
 
 [Code]
 const
-  ; Inno Setup registers the uninstall entry under {AppId}_is1, and AppId defaults to
-  ; AppName, so this is the same key any earlier build of Minify wrote.
+  { Inno Setup stores the uninstall entry under AppId_is1, and AppId defaults to AppName,
+    so this is the key every earlier build of Minify wrote. }
   PreviousInstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppName}_is1';
 
 var
@@ -130,8 +130,8 @@ var
   ActionPage: TWizardPage;
   ActionUpdate, ActionReinstall, ActionUninstall: TNewRadioButton;
 
-{ Where the previous copy lives: the registry path, or the folder this setup would use
-  anyway (`UsePreviousAppDir` resolves {app} to it). }
+{ Where the previous copy lives: the path in the registry, or the folder this setup
+  would use anyway, which Inno Setup points at the previous installation. }
 function PreviousInstallDir: String;
 begin
   if PreviousDir <> '' then
