@@ -32,6 +32,14 @@ from patch import (
 dota_version_changed = False
 
 
+def _names_list(names, limit: int = vpk_utils.VERIFY_REPORT_LIMIT) -> str:
+    """First few paths for a message, so a broken pak does not flood the terminal."""
+    shown = ", ".join(names[:limit])
+    if len(names) > limit:
+        shown = f"{shown}, +{len(names) - limit}"
+    return shown
+
+
 def patcher(number: int = 66, mods_string: Optional[str] = None):
     global dota_version_changed
 
@@ -376,12 +384,48 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         fs.create_dirs(helper.output_path)
         output.add_text("&compiling_terminal")
+        pak_path = os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk")
         with timing.phase("vpk pack"):
             vpk_utils.pack(
                 constants.minify_dota_compile_output_path,
-                os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk"),
+                pak_path,
                 chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
             )
+
+        # ---------------------------------- STEP 6 ---------------------------------- #
+        # ------------------- Check the pak before the game sees it ------------------ #
+        # ---------------------------------------------------------------------------- #
+        # A pak that lost files while being built looks exactly like a working one from
+        # the outside: the game just keeps the old cosmetics and the user is left
+        # wondering why nothing changed. Compare what was packed with what was staged.
+        cancel.checkpoint()
+        with timing.phase("self-check"):
+            try:
+                checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(
+                    pak_path, constants.minify_dota_compile_output_path
+                )
+            except RuntimeError as error:
+                vpk_utils.remove_pak_family(pak_path)
+                output.add_text("&pak_verify_broken", str(error), msg_type="error")
+                fs.remove_path(
+                    constants.minify_dota_compile_input_path,
+                    constants.minify_dota_compile_output_path,
+                    base.build_dir,
+                    base.replace_dir,
+                    base.merge_dir,
+                )
+                return
+
+            if missing:
+                output.add_text("&pak_verify_missing", _names_list(missing), msg_type="warning")
+            if wrong_size:
+                output.add_text("&pak_verify_wrong_size", _names_list(wrong_size), msg_type="warning")
+            if leftovers:
+                output.add_text("&pak_verify_leftovers", _names_list(leftovers), msg_type="warning")
+            if not config.get("opt_out_vpk_metadata") and not vpk_utils.is_minify_pak(pak_path):
+                output.add_text("&pak_verify_unmarked", msg_type="warning")
+            if not (missing or wrong_size or leftovers):
+                output.add_text("&pak_verified", checked)
 
         # ---------------------------------- STEP 7 ---------------------------------- #
         # -------------------------- Clean paths and inform -------------------------- #

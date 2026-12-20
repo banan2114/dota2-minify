@@ -135,5 +135,11 @@
   "banner_patch_outdated_title": "Dota 2 was updated",
   "banner_patch_outdated_text": "The update replaced the patched files, so the mods are missing in game",
   "conflicts_badge_hint": "This mod clashes with another enabled mod",
-  "conflicts_hint": "turn one of them off - patching stops while both are enabled."
+  "conflicts_hint": "turn one of them off - patching stops while both are enabled.",
+  "pak_verified": "-> Pack verified: {0} file(s)",
+  "pak_verify_missing": "Missing from the built pak: {0}",
+  "pak_verify_wrong_size": "Wrong size in the built pak: {0}",
+  "pak_verify_leftovers": "Temporary leftovers in the built pak: {0}",
+  "pak_verify_unmarked": "The built pak is not marked as a Minify pak, its metadata is missing",
+  "pak_verify_broken": "The built pak failed the self-check and was removed, nothing was installed: {0}"
 }
