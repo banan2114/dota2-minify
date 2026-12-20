@@ -252,3 +252,20 @@ jobs:
 
           if ($failed) { exit 1 }
           Write-Output "Both passes installed cleanly."
+
+      # TEMPORARY, removed before this branch is merged: runs the released 3.2.1 setup on a
+      # machine that already has a build installed, which is the situation the user
+      # reported. Whatever it prints is the diagnosis, so it cannot fail the job.
+      - name: Diagnose the released 3.2.1 setup
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $setup = Join-Path $env:TEMP "old-setup.exe"
+          Invoke-WebRequest "https://github.com/banan2114/dota2-minify/releases/download/v3.2.1/Minify-Setup-v3.2.1.exe" -OutFile $setup
+          $log = Join-Path $env:TEMP "old-setup.log"
+          $process = Start-Process $setup -PassThru -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=$log"
+          if (-not $process.WaitForExit(180000)) { $process.Kill(); Write-Output "::error title=old setup::did not finish" }
+          Write-Output "old setup exit code: $($process.ExitCode)"
+          Get-Content $log -Tail 15 | ForEach-Object { Write-Output $_ }
+          Select-String -Path $log -Pattern "Exception|Runtime error|Internal error|-- Error|the update page" |
+            ForEach-Object { Write-Output ("::error title=old setup log::" + $_.Line) }
