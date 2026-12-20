@@ -135,5 +135,11 @@
   "banner_patch_outdated_title": "Dota 2 se ha actualizado",
   "banner_patch_outdated_text": "La actualización reemplazó los archivos parcheados, por eso los mods no aparecen en el juego",
   "conflicts_badge_hint": "Este mod choca con otro mod activado",
-  "conflicts_hint": "desactiva uno de los dos: el parcheado se detiene mientras ambos estén activos."
+  "conflicts_hint": "desactiva uno de los dos: el parcheado se detiene mientras ambos estén activos.",
+  "pak_verified": "-> Paquete verificado: {0} archivo(s)",
+  "pak_verify_missing": "Faltan archivos en el paquete generado: {0}",
+  "pak_verify_wrong_size": "Tamaño incorrecto en el paquete generado: {0}",
+  "pak_verify_leftovers": "Quedaron archivos temporales en el paquete generado: {0}",
+  "pak_verify_unmarked": "El paquete generado no está marcado como paquete de Minify, faltan sus metadatos",
+  "pak_verify_broken": "El paquete generado no pasó la autocomprobación y se eliminó, no se instaló nada: {0}"
 }

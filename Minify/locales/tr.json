@@ -135,5 +135,11 @@
   "info_patch_on_launch": "Uygulamanın oyunu başlatmadan önce kontroller yapmasını sağlar. İstemci güncellendiyse dosyalar güncel kalsın diye önce yama uygulanır. Modlar kendi prelaunch betiklerini çalıştırır.",
   "info_steam_id": "Steam kullanıcı dosyası değişikliklerinin hangi kullanıcıya uygulanacağı.",
   "modal_import_legacy_mods": "Önceki bir kurulumdan eski modlar bulundu. Şimdi içe aktarılsın mı? Taşınmayan girişler silinecek.",
-  "title_import_legacy_mods": "Eski modları içe aktar"
+  "title_import_legacy_mods": "Eski modları içe aktar",
+  "pak_verified": "-> Pak doğrulandı: {0} dosya",
+  "pak_verify_missing": "Oluşturulan pakette eksik dosyalar var: {0}",
+  "pak_verify_wrong_size": "Oluşturulan pakette yanlış dosya boyutu: {0}",
+  "pak_verify_leftovers": "Oluşturulan pakette geçici dosyalar kaldı: {0}",
+  "pak_verify_unmarked": "Oluşturulan paket Minify paketi olarak işaretli değil, meta verileri eksik",
+  "pak_verify_broken": "Oluşturulan paket öz denetimi geçemedi ve silindi, hiçbir şey yüklenmedi: {0}"
 }
