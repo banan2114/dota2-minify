@@ -1,6 +1,9 @@
 import type { UpdateInfo } from "./types";
 
-export const GITHUB_RELEASES_URL = "https://api.github.com/repos/Egezenn/dota2-minify/releases";
+// Patched fork build: updates must come from this repository, otherwise the app would
+// offer an upstream release that silently drops the data-safety patch.
+export const GITHUB_RELEASES_URL = "https://api.github.com/repos/banan2114/dota2-minify/releases";
+const RELEASES_PAGE = "https://github.com/banan2114/dota2-minify/releases/tag";
 
 export async function getAppVersion(): Promise<string | null> {
   try {
@@ -188,7 +191,7 @@ export async function checkForUpdates(
           currentVersion: cleanVersion(current),
           title: rel.name || `Release v${remoteVer}`,
           body: rel.body || "",
-          releaseUrl: rel.html_url || `https://github.com/Egezenn/dota2-minify/releases/tag/${tag}`,
+          releaseUrl: rel.html_url || `${RELEASES_PAGE}/${tag}`,
           downloadUrl: downloadUrl || rel.html_url,
           isPrerelease: isPre,
           publishedAt: rel.published_at,

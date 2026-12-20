@@ -5,7 +5,7 @@ import os
 import platform
 import sys
 
-VERSION = "2.0.2"
+VERSION = "2.0.2"  # keep it in sync with upstream: mods are matched against this string
 TITLE = f"Minify {VERSION}"
 
 OS = platform.system()
