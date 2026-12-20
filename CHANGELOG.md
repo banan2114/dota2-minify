@@ -5,6 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Added
+
+- Running the setup by hand on a machine that already has Minify now starts with a choice
+  instead of pretending to be a first install: the page names the installed version and
+  offers **update** (replace the program files, keep mods, settings and downloaded tools),
+  **reinstall** (remove the program files first, then install again — the way out of
+  leftovers from an older build) or **uninstall** (hand over to the uninstaller and close).
+  A first install, and the app's own silent update, look exactly as before.
+- The installer speaks Russian as well as English and follows the Windows display language.
+
 ## [3.1.0] - 2026-12-20
 
 ### Added

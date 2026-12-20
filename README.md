@@ -33,6 +33,13 @@ The app checks this repository on launch and offers the new build itself; portab
 other platforms get a link to the [releases page](https://github.com/banan2114/dota2-minify/releases/latest)
 instead, because there is nothing to install over.
 
+Run the setup by hand and it recognises the copy already on the machine: it names the version
+it found and asks whether to update in place, reinstall over clean program files (leftover
+files from an older build are the usual reason a reinstall is needed) or hand over to the
+uninstaller. Your `mods/`, `config/` and downloaded tools are kept in all three cases; only
+the uninstaller asks whether to delete them. The app's own update runs silently and always
+takes the in-place path.
+
 If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues)
 rather than upstream — the original author is not involved in this line. If you want to
 support him, his links are in the badges below.

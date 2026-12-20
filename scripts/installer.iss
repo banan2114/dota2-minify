@@ -5,6 +5,11 @@
 AppName={#AppName}
 AppVersion={#AppVersion}
 
+; The interface follows the Windows display language, which is how most people end up
+; with an installer in the language they already read the app in. English is first, so a
+; system in a language we do not ship falls back to it instead of asking.
+ShowLanguageDialog=auto
+
 ; "PrivilegesRequired=lowest" ensures the installer doesn't require admin rights
 ; and defaults to a user-writable folder (Local AppData).
 PrivilegesRequired=lowest
@@ -35,12 +40,50 @@ VersionInfoProductName={#AppName}
 VersionInfoProductVersion={#NumericVersion}
 VersionInfoCopyright=Copyright (C) 2026 Egezenn; unofficial fork build by banan2114
 
+[Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[CustomMessages]
+; Shown only when the registry says this machine already has Minify.
+en.AlreadyInstalledCaption=Minify is already installed
+en.AlreadyInstalledDescription=Version %1 is installed in this folder. This setup contains version %2.
+en.ActionUpdate=Update to %1
+en.ActionReinstall=Reinstall
+en.ActionUninstall=Uninstall Minify
+en.ActionUpdateHelp=Update replaces the program files and keeps your mods, settings and downloaded tools.
+en.ActionReinstallHelp=Reinstall removes the program files first, then installs them again. Mods, settings and downloaded tools are kept.
+en.ActionUninstallHelp=Uninstall runs the uninstaller of the installed copy and closes this setup.
+en.ConfirmUninstall=Start uninstalling Minify? The uninstaller asks whether to keep your mods and settings, and this setup closes.
+en.UninstallerMissing=The uninstaller of the installed copy could not be found. Remove Minify through Settings, Apps.
+en.UninstallerFailed=The uninstaller did not start. Remove Minify through Settings, Apps.
+
+ru.AlreadyInstalledCaption=Minify уже установлен
+ru.AlreadyInstalledDescription=В этой папке установлена версия %1. В установщике версия %2.
+ru.ActionUpdate=Обновить до %1
+ru.ActionReinstall=Переустановить
+ru.ActionUninstall=Удалить Minify
+ru.ActionUpdateHelp=Обновление заменяет файлы программы и сохраняет моды, настройки и скачанные инструменты.
+ru.ActionReinstallHelp=Переустановка сначала удаляет файлы программы, затем ставит их заново. Моды, настройки и скачанные инструменты остаются.
+ru.ActionUninstallHelp=Удаление запускает деинсталлятор установленной копии и закрывает этот установщик.
+ru.ConfirmUninstall=Начать удаление Minify? Деинсталлятор спросит, сохранять ли моды и настройки, а этот установщик закроется.
+ru.UninstallerMissing=Не удалось найти деинсталлятор установленной копии. Удалите Minify через «Параметры → Приложения».
+ru.UninstallerFailed=Деинсталлятор не запустился. Удалите Minify через «Параметры → Приложения».
+
 [InstallDelete]
 ; Only throw away leftovers of an interrupted patch run. Everything the user owns
 ; (mods/, config/, cache/, logs/, backup/, downloaded tools) is kept untouched.
 Type: filesandordirs; Name: "{app}\vpk_build"
 Type: filesandordirs; Name: "{app}\vpk_replace"
 Type: filesandordirs; Name: "{app}\vpk_merge"
+; A reinstall starts from clean program files, which is the only way to get rid of
+; leftovers an older version wrote and this one no longer ships. The user's own
+; folders (mods, config, cache, logs, backup, downloaded tools) are not on this list.
+Type: files; Name: "{app}\Minify.exe"; Check: ReinstallChosen
+Type: filesandordirs; Name: "{app}\_internal"; Check: ReinstallChosen
+Type: filesandordirs; Name: "{app}\plugins"; Check: ReinstallChosen
+Type: filesandordirs; Name: "{app}\themes"; Check: ReinstallChosen
+Type: filesandordirs; Name: "{app}\ui"; Check: ReinstallChosen
 
 [UninstallDelete]
 ; Scratch artifacts left by a patch run or by "Create debug zip". They are not user
@@ -74,8 +117,192 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\Minify.exe"; Tasks: desktopic
 Filename: "{app}\Minify.exe"; Description: "{cm:LaunchProgram,Dota2-Minify}"; Flags: nowait postinstall
 
 [Code]
+const
+  ; Inno Setup registers the uninstall entry under {AppId}_is1, and AppId defaults to
+  ; AppName, so this is the same key any earlier build of Minify wrote.
+  PreviousInstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#AppName}_is1';
+
 var
   KeptUserDataDir: String;
+
+  PreviousVersion: String;
+  PreviousDir: String;
+  PreviousRoot: Integer;
+  HasPreviousInstall: Boolean;
+  ReinstallSelected: Boolean;
+  UninstallRequested: Boolean;
+  ActionPage: TWizardPage;
+  ActionUpdate, ActionReinstall, ActionUninstall: TNewRadioButton;
+
+{ Where the previous copy lives: the registry path, or the folder this setup would use
+  anyway (`UsePreviousAppDir` resolves {app} to it). }
+function PreviousInstallDir: String;
+begin
+  if PreviousDir <> '' then
+    Result := PreviousDir
+  else
+    Result := ExpandConstant('{app}');
+end;
+
+{ An update is not something the user has to ask for: the only reason this setup shows a
+  choice is that there is an installation to act on. }
+function DetectPreviousInstall: Boolean;
+var
+  Version, Dir: String;
+  Root: Integer;
+begin
+  Result := False;
+
+  Root := HKCU;
+  if not RegQueryStringValue(Root, PreviousInstallKey, 'DisplayVersion', Version) then
+  begin
+    { Installers that required admin rights wrote here instead. }
+    Root := HKLM;
+    if not RegQueryStringValue(Root, PreviousInstallKey, 'DisplayVersion', Version) then
+      Exit;
+  end;
+
+  if not RegQueryStringValue(Root, PreviousInstallKey, 'Inno Setup: App Path', Dir) or (Dir = '') then
+    Dir := ExpandConstant('{app}');
+
+  { A registry entry whose files are gone is the ghost of a manual delete. There is
+    nothing to update or uninstall, so the wizard behaves like a first install. }
+  if not FileExists(AddBackslash(Dir) + 'Minify.exe') then
+  begin
+    Log('A previous install is registered in ' + Dir + ', but Minify.exe is gone; treating this as a first install.');
+    Exit;
+  end;
+
+  PreviousVersion := Version;
+  PreviousDir := Dir;
+  PreviousRoot := Root;
+  Result := True;
+end;
+
+{ Read by [InstallDelete]: only a reinstall wipes the program files first. }
+function ReinstallChosen: Boolean;
+begin
+  Result := ReinstallSelected;
+end;
+
+{ The registry stores the uninstall command quoted. }
+function Unquoted(const Value: String): String;
+begin
+  Result := Value;
+  if (Length(Result) > 1) and (Result[1] = '"') and (Result[Length(Result)] = '"') then
+    Result := Copy(Result, 2, Length(Result) - 2);
+end;
+
+procedure RunUninstaller;
+var
+  Uninstaller: String;
+  ResultCode: Integer;
+begin
+  Uninstaller := '';
+  if not RegQueryStringValue(PreviousRoot, PreviousInstallKey, 'UninstallString', Uninstaller) then
+    Uninstaller := '';
+  Uninstaller := Unquoted(Uninstaller);
+
+  if (Uninstaller = '') or (not FileExists(Uninstaller)) then
+    Uninstaller := AddBackslash(PreviousInstallDir) + 'unins000.exe';
+
+  if not FileExists(Uninstaller) then
+  begin
+    MsgBox(ExpandConstant('{cm:UninstallerMissing}'), mbError, MB_OK);
+    Exit;
+  end;
+
+  if not Exec(Uninstaller, '', '', SW_SHOW, ewNoWait, ResultCode) then
+    MsgBox(ExpandConstant('{cm:UninstallerFailed}'), mbError, MB_OK);
+end;
+
+{ The first page of an update: what is installed, and what this setup should do about
+  it. A first install never sees it. }
+procedure CreateActionPage;
+var
+  Help: String;
+begin
+  Help := ExpandConstant('{cm:ActionUpdateHelp}') + #13#10 +
+          ExpandConstant('{cm:ActionReinstallHelp}') + #13#10 +
+          ExpandConstant('{cm:ActionUninstallHelp}');
+
+  ActionPage := CreateCustomPage(wpWelcome,
+    ExpandConstant('{cm:AlreadyInstalledCaption}'),
+    ExpandConstant('{cm:AlreadyInstalledDescription,' + PreviousVersion + ',' + '{#AppVersion}' + ')'),
+    Help);
+
+  ActionUpdate := TNewRadioButton.Create(ActionPage);
+  ActionUpdate.Parent := ActionPage.Surface;
+  ActionUpdate.Left := ScaleX(0);
+  ActionUpdate.Top := ScaleY(0);
+  ActionUpdate.Width := ActionPage.SurfaceWidth;
+  ActionUpdate.Caption := ExpandConstant('{cm:ActionUpdate,{#AppVersion}}');
+  ActionUpdate.Checked := True;
+
+  ActionReinstall := TNewRadioButton.Create(ActionPage);
+  ActionReinstall.Parent := ActionPage.Surface;
+  ActionReinstall.Left := ScaleX(0);
+  ActionReinstall.Top := ScaleY(28);
+  ActionReinstall.Width := ActionPage.SurfaceWidth;
+  ActionReinstall.Caption := ExpandConstant('{cm:ActionReinstall}');
+
+  ActionUninstall := TNewRadioButton.Create(ActionPage);
+  ActionUninstall.Parent := ActionPage.Surface;
+  ActionUninstall.Left := ScaleX(0);
+  ActionUninstall.Top := ScaleY(56);
+  ActionUninstall.Width := ActionPage.SurfaceWidth;
+  ActionUninstall.Caption := ExpandConstant('{cm:ActionUninstall}');
+end;
+
+procedure InitializeWizard;
+begin
+  { Here rather than in InitializeSetup: the folder this setup would use is only known
+    once the wizard exists, and that folder is the fallback when the registry has no
+    path recorded. }
+  HasPreviousInstall := DetectPreviousInstall;
+  if HasPreviousInstall then
+    CreateActionPage;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := False;
+  if (ActionPage <> nil) and (PageID = ActionPage.ID) then
+  begin
+    { Nobody is there to answer in a silent install, and the app updates itself that
+      way: the default (update in place) is what it expects. }
+    Result := WizardSilent;
+    Exit;
+  end;
+
+  if UninstallRequested then
+  begin
+    { Uninstalling needs no folder and no shortcuts: this setup is only here to hand
+      over to the uninstaller. }
+    if (PageID = wpSelectDir) or (PageID = wpSelectTasks) or
+       (PageID = wpSelectProgramGroup) or (PageID = wpReady) then
+      Result := True;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (ActionPage = nil) or (CurPageID <> ActionPage.ID) then
+    Exit;
+
+  if ActionUninstall.Checked then
+  begin
+    if MsgBox(ExpandConstant('{cm:ConfirmUninstall}'), mbConfirmation,
+              MB_YESNO or MB_DEFBUTTON2) = IDYES then
+      UninstallRequested := True
+    else
+      Result := False;
+    Exit;
+  end;
+
+  ReinstallSelected := ActionReinstall.Checked;
+end;
 
 function DirHasEntries(const Dir: String): Boolean;
 var
@@ -322,5 +549,14 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssInstall then
+  begin
+    { Abort cannot end Setup from a page handler, but it can from here, and this is the
+      last moment before anything is written: nothing exists to clean up. }
+    if UninstallRequested then
+    begin
+      RunUninstaller;
+      Abort;
+    end;
     RestoreParkedUserData();
+  end;
 end;
