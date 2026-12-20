@@ -61,6 +61,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
     cancel.reset()
     pak_cache.reset()
+    blacklist.reset()
     steps.reset()
 
     if conditions.is_dota_running("&close_dota_terminal", "warning"):
@@ -209,116 +210,127 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         steps.begin("mods")
 
+        # The loop is where a patch spends most of its time, and "mods: 15.5s" says nothing
+        # about which part of it: the blacklists, the file copies, the scripts each mod
+        # runs, or the decompiles a remap asks for. Measured as children, the report shows
+        # it, and the next optimisation has a number to aim at.
         game_contents_file_init = False
-        for folder in mod_list:
-            cancel.checkpoint()
-            mod_started = time.perf_counter()
-            mod_path = os.path.join(base.mods_dir, folder)
-            mod_cfg = manifest_utils.get_mod(mod_path)
-            always = mod_cfg.get("always", False)
+        with timing.phase("mods"):
+            for folder in mod_list:
+                cancel.checkpoint()
+                mod_path = os.path.join(base.mods_dir, folder)
+                mod_cfg = manifest_utils.get_mod(mod_path)
+                always = mod_cfg.get("always", False)
 
-            # ---------------------------------- STEP 1 ---------------------------------- #
-            # ---------------- Colect mod data and extract necessary files --------------- #
-            # ---------------------------------------------------------------------------- #
-            try:
-                if is_mod_active(folder, always):
-                    blacklist_txt = os.path.join(mod_path, "blacklist.txt")
-                    if conditions.workshop_installed:
-                        styling_css = os.path.join(mod_path, "styling.css")
-                        xml_file = os.path.join(mod_path, "xml.json")
-                        files_uncompiled_dir = os.path.join(mod_path, "files_uncompiled")
-                        remap_file = os.path.join(mod_path, "remap.json")
-                    script_file = os.path.join(mod_path, "script.py")
-                    replacer_file = os.path.join(mod_path, "replacer.json")
-                    files_dir = os.path.join(mod_path, "files")
+                # ---------------------------------- STEP 1 ---------------------------------- #
+                # ---------------- Colect mod data and extract necessary files --------------- #
+                # ---------------------------------------------------------------------------- #
+                try:
+                    if is_mod_active(folder, always):
+                        blacklist_txt = os.path.join(mod_path, "blacklist.txt")
+                        if conditions.workshop_installed:
+                            styling_css = os.path.join(mod_path, "styling.css")
+                            xml_file = os.path.join(mod_path, "xml.json")
+                            files_uncompiled_dir = os.path.join(mod_path, "files_uncompiled")
+                            remap_file = os.path.join(mod_path, "remap.json")
+                        script_file = os.path.join(mod_path, "script.py")
+                        replacer_file = os.path.join(mod_path, "replacer.json")
+                        files_dir = os.path.join(mod_path, "files")
 
-                    helper.exec_script(script_file, folder, "loop")
-                    output.add_text("&installing_terminal", folder)
-                    if conditions.workshop_installed:
-                        if os.path.exists(files_uncompiled_dir):
-                            shutil.copytree(
-                                files_uncompiled_dir,
-                                constants.minify_dota_compile_input_path,
-                                dirs_exist_ok=True,
+                        with timing.phase("mod scripts"):
+                            helper.exec_script(script_file, folder, "loop")
+                        output.add_text("&installing_terminal", folder)
+                        with timing.phase("mod files"):
+                            if conditions.workshop_installed:
+                                if os.path.exists(files_uncompiled_dir):
+                                    shutil.copytree(
+                                        files_uncompiled_dir,
+                                        constants.minify_dota_compile_input_path,
+                                        dirs_exist_ok=True,
+                                    )
+                            if os.path.exists(files_dir):
+                                shutil.copytree(
+                                    files_dir,
+                                    constants.minify_dota_compile_output_path,
+                                    dirs_exist_ok=True,
+                                )
+
+                        if conditions.workshop_installed and xml_file and os.path.exists(xml_file):
+                            with timing.phase("mod xml"):
+                                with utils.open_utf8(xml_file) as file:
+                                    mod_xml = jsonc.load(file)
+                                effective_settings = manifest_utils.get_effective_settings(
+                                    mod_cfg, config.get_mod(folder)
+                                )
+                                processed_xml = xml_utils.process_mod_xml(mod_xml, effective_settings)
+                                for path, mods in processed_xml.items():
+                                    xml_modifications.setdefault(path, []).extend(mods)
+
+                        if not game_contents_file_init:
+                            gamepakcontents_path = base.gamepakcontents_file_dir
+                            if dota_version_changed or not os.path.exists(gamepakcontents_path):
+                                with utils.open_utf8(gamepakcontents_path, "w") as file:
+                                    for filepath in dota_pak_contents:
+                                        file.write(filepath + "\n")
+                                if current_dota_version:
+                                    with utils.open_utf8(base.dota_steam_inf_cache, "w") as file:
+                                        file.write(current_dota_version)
+                            game_contents_file_init = True
+
+                        # ------------------------------- blacklist.txt ------------------------------ #
+                        if os.path.exists(blacklist_txt):
+                            with timing.phase("mod blacklist"):
+                                blacklist.process(
+                                    blacklist_txt,
+                                    folder,
+                                    blank_file_extensions,
+                                    mod_cfg=mod_cfg,
+                                    mod_settings=config.get_mod(folder),
+                                )
+
+                        # --------------------------------- styling.css --------------------------------- #
+                        if conditions.workshop_installed and os.path.exists(styling_css):
+                            with timing.phase("mod styling"):
+                                styling.parse_styling_file(
+                                    styling_css,
+                                    mod_cfg,
+                                    folder,
+                                    config.get_mod(folder),
+                                    styling_dictionary,
+                                    core_extracts,
+                                    dota_extracts,
+                                )
+
+                        # --------------------------------- replacer.csv --------------------------------- #
+                        with timing.phase("mod replacer"):
+                            replacer.process(
+                                replacer_file,
+                                folder,
+                                replacer_source_extracts,
+                                replacer_targets,
+                                mod_cfg=mod_cfg,
+                                mod_settings=config.get_mod(folder),
                             )
-                    if os.path.exists(files_dir):
-                        shutil.copytree(
-                            files_dir,
-                            constants.minify_dota_compile_output_path,
-                            dirs_exist_ok=True,
-                        )
 
-                    if conditions.workshop_installed and xml_file and os.path.exists(xml_file):
-                        with utils.open_utf8(xml_file) as file:
-                            mod_xml = jsonc.load(file)
-                        effective_settings = manifest_utils.get_effective_settings(mod_cfg, config.get_mod(folder))
-                        processed_xml = xml_utils.process_mod_xml(mod_xml, effective_settings)
-                        for path, mods in processed_xml.items():
-                            xml_modifications.setdefault(path, []).extend(mods)
+                        # ---------------------------------- remap.json --------------------------------- #
+                        if conditions.workshop_installed and os.path.exists(remap_file):
+                            with timing.phase("mod remap"):
+                                remap_processor.process(
+                                    remap_file,
+                                    folder,
+                                    dota_pak_contents,
+                                    mod_cfg=mod_cfg,
+                                    mod_settings=config.get_mod(folder),
+                                )
 
-                    if not game_contents_file_init:
-                        gamepakcontents_path = base.gamepakcontents_file_dir
-                        if dota_version_changed or not os.path.exists(gamepakcontents_path):
-                            with utils.open_utf8(gamepakcontents_path, "w") as file:
-                                for filepath in dota_pak_contents:
-                                    file.write(filepath + "\n")
-                            if current_dota_version:
-                                with utils.open_utf8(base.dota_steam_inf_cache, "w") as file:
-                                    file.write(current_dota_version)
-                        game_contents_file_init = True
+                except Exception:
+                    log.write_warning()
 
-                    # ------------------------------- blacklist.txt ------------------------------ #
-                    if os.path.exists(blacklist_txt):
-                        blacklist.process(
-                            blacklist_txt,
-                            folder,
-                            blank_file_extensions,
-                            mod_cfg=mod_cfg,
-                            mod_settings=config.get_mod(folder),
-                        )
-
-                    # --------------------------------- styling.css --------------------------------- #
-                    if conditions.workshop_installed and os.path.exists(styling_css):
-                        styling.parse_styling_file(
-                            styling_css,
-                            mod_cfg,
-                            folder,
-                            config.get_mod(folder),
-                            styling_dictionary,
-                            core_extracts,
-                            dota_extracts,
-                        )
-
-                    # --------------------------------- replacer.csv --------------------------------- #
-                    replacer.process(
-                        replacer_file,
-                        folder,
-                        replacer_source_extracts,
-                        replacer_targets,
-                        mod_cfg=mod_cfg,
-                        mod_settings=config.get_mod(folder),
-                    )
-
-                    # ---------------------------------- remap.json --------------------------------- #
-                    if conditions.workshop_installed and os.path.exists(remap_file):
-                        remap_processor.process(
-                            remap_file,
-                            folder,
-                            dota_pak_contents,
-                            mod_cfg=mod_cfg,
-                            mod_settings=config.get_mod(folder),
-                        )
-
-            except Exception:
-                log.write_warning()
-
-            # Extract XMLs to be modified (assume they are in game VPK)
-            if conditions.workshop_installed:
-                for path in xml_modifications.keys():
-                    compiled = path.replace(".xml", ".vxml_c")
-                    dota_extracts.append(compiled)
-
-            timing.record("mods", time.perf_counter() - mod_started)
+                # Extract XMLs to be modified (assume they are in game VPK)
+                if conditions.workshop_installed:
+                    for path in xml_modifications.keys():
+                        compiled = path.replace(".xml", ".vxml_c")
+                        dota_extracts.append(compiled)
 
         # Hand the mods' pak lookups to the next run: they depend on the game's file
         # list, not on the mods, so a patch on the same Dota version skips the searches.

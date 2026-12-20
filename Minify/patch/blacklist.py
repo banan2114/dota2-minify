@@ -1,8 +1,21 @@
 import os
-import shutil
 
 from core import base, constants, fs, log, parallel, utils
 from patch import manifest_utils, pak_cache
+
+# Blanking is idempotent, and it is the most repeated work of a patch run: a directory rule
+# names every file under it, two mods hide the same tree models, and the shipped mods carry
+# over a hundred such rules between them. What has already been blanked in this run is
+# remembered so the second copy is not made, and the blank file itself is read once per
+# extension instead of once per copy - tens of thousands of copies of a few hundred bytes.
+_blanked: set[str] = set()
+_made_dirs: set[str] = set()
+
+
+def reset() -> None:
+    """A new run starts with nothing blanked and no directory made."""
+    _blanked.clear()
+    _made_dirs.clear()
 
 
 def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_settings=None):
@@ -41,26 +54,46 @@ def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_sett
 
     blacklist_data = [item for item in blacklist_data if item not in blacklist_data_exclusions]
 
-    def copy_blank_file(line):
+    pending = []
+    for line in blacklist_data:
         line = line.strip()
-        path, extension = os.path.splitext(line)
+        if not line or line in _blanked:
+            continue
+        _blanked.add(line)
+        pending.append(line)
 
-        fs.create_dirs(os.path.join(constants.minify_dota_compile_output_path, os.path.dirname(path)))
-
+    blank_bytes: dict[str, bytes] = {}
+    missing: dict[str, str] = {}
+    for line in pending:
+        extension = os.path.splitext(line)[1]
+        if extension in blank_bytes or extension in missing:
+            continue
         try:
-            shutil.copy(
-                os.path.join(base.blank_files_dir, f"blank{extension}"),
-                os.path.join(
-                    constants.minify_dota_compile_output_path,
-                    path + extension,
-                ),
-            )
-        except FileNotFoundError:
-            log.write_warning(
-                f"[Invalid Extension] '{line}' in 'mods/{os.path.basename(folder)}/blacklist.txt' does not end in one of the valid extensions -> {blank_file_extensions}"
-            )
+            with open(os.path.join(base.blank_files_dir, f"blank{extension}"), "rb") as source:
+                blank_bytes[extension] = source.read()
+        except OSError:
+            missing[extension] = line
 
-    parallel.run_parallel(copy_blank_file, blacklist_data, "Blank file")
+    # One warning per extension, not one per file: a directory rule over a folder with an
+    # extension we ship no blank for would otherwise write the same line thousands of times.
+    for extension, line in missing.items():
+        log.write_warning(
+            f"[Invalid Extension] '{line}' in 'mods/{os.path.basename(folder)}/blacklist.txt' does not end in one of the valid extensions -> {blank_file_extensions}"
+        )
+
+    copyable = [line for line in pending if os.path.splitext(line)[1] in blank_bytes]
+
+    def copy_blank_file(line):
+        path, extension = os.path.splitext(line)
+        target_dir = os.path.join(constants.minify_dota_compile_output_path, os.path.dirname(path))
+        if target_dir not in _made_dirs:
+            fs.create_dirs(target_dir)
+            _made_dirs.add(target_dir)
+
+        with open(os.path.join(constants.minify_dota_compile_output_path, path + extension), "wb") as target:
+            target.write(blank_bytes[extension])
+
+    parallel.run_parallel(copy_blank_file, copyable, "Blank file")
 
 
 def process_dir(index, line, folder):

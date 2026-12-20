@@ -71,3 +71,32 @@ def test_a_broken_log_listener_cannot_stop_the_run():
         output.add_text("still here")
     finally:
         output.unregister_listener(broken)
+
+
+def test_a_long_list_is_handed_over_in_chunks():
+    """One future per blank file cost more than the copy: a directory rule blanks thousands
+    of files of a few hundred bytes each, and each one paid for a lock, a future and a GIL
+    round trip. The work still has to be done exactly once."""
+    seen = []
+
+    parallel.run_parallel(seen.append, list(range(5000)), "Blank file")
+
+    assert sorted(seen) == list(range(5000))
+
+
+def test_a_chunked_failure_still_names_the_item():
+    def work(item):
+        if item == 4096:
+            raise ValueError("no such thing")
+
+    with mock_patch("core.parallel.log.write_warning") as warning:
+        parallel.run_parallel(work, list(range(5000)), "Blank file")
+
+    warning.assert_called_once()
+    assert "4096" in warning.call_args.args[0]
+
+
+def test_the_worker_count_can_be_asked_for():
+    """The remap asks for four: each item is a whole Source2Viewer process."""
+
+    assert "workers" in parallel.run_parallel.__code__.co_varnames

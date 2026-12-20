@@ -7,18 +7,40 @@ reads every result and writes the failure to the warnings log, which is what the
 "Minify encountered errors" line at the end of a run is about.
 """
 
+import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Iterable
 
 from core import log
 
 
-def run_parallel(function: Callable, items: Iterable, what: str) -> None:
+# Handing over one future per item is what this used to do, and for the work that matters
+# most it cost more than the work: blanking a directory copies a file of a few hundred
+# bytes, thousands of times, and every copy paid for a future, a lock and a round trip
+# through the GIL. Items go over in chunks instead - enough chunks per worker to keep the
+# pool busy, and one submission per chunk.
+MIN_CHUNKS_PER_WORKER = 8
+
+
+def run_parallel(function: Callable, items: Iterable, what: str, workers: int | None = None) -> None:
     def guarded(item):
         try:
             function(item)
         except Exception:
             log.write_warning(f"{what} failed for {item}")
 
-    with ThreadPoolExecutor() as executor:
-        list(executor.map(guarded, items))
+    work = list(items)
+    if not work:
+        return
+
+    workers = workers or min(32, (os.cpu_count() or 1) + 4)
+    chunk_size = max(1, len(work) // (workers * MIN_CHUNKS_PER_WORKER))
+    if chunk_size == 1 and len(work) <= 2:
+        # A pool for one or two items is a thread that starts, takes one job and stops.
+        for item in work:
+            guarded(item)
+        return
+
+    chunks = [work[index : index + chunk_size] for index in range(0, len(work), chunk_size)]
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        list(executor.map(lambda chunk: [guarded(item) for item in chunk], chunks))
