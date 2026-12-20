@@ -70,7 +70,9 @@ jobs:
             inside && /^## \[/ { exit }
             inside { print }
           ' CHANGELOG.md > notes.md
+          # Lead and trail blank lines around a section are noise on the release page.
           sed -i '/./,$!d' notes.md
+          python3 -c "import pathlib; p = pathlib.Path('notes.md'); p.write_text(p.read_text().rstrip() + '\\n')"
           if [ ! -s notes.md ]; then
             echo "No CHANGELOG section for $version; leaving the release notes alone."
             exit 0
