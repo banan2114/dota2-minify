@@ -74,7 +74,7 @@ def test_the_choice_page_offers_update_reinstall_and_uninstall():
     page = routine("CreateActionPage")
 
     for caption in ("ActionUpdate", "ActionReinstall", "ActionUninstall"):
-        assert f"{{cm:{caption}}}" in page or f"{{cm:{caption}," in page
+        assert f"CustomMessage('{caption}')" in page, caption
 
     # The update is the default: pressing Next without reading the page must not wipe
     # anything.
@@ -203,3 +203,26 @@ def test_a_silent_install_does_not_start_the_app_itself():
     launch = [line for line in runs if "Minify.exe" in line]
     assert launch, "the setup does not start the app after a manual install"
     assert all("skipifsilent" in line for line in launch)
+
+
+def test_no_custom_message_is_expanded_as_a_constant():
+    """`ExpandConstant('{cm:Key,Arg}')` re-parses its argument, so a value taken from the
+    registry becomes part of the expression: a brace in it ends Setup at startup with
+    "Internal error: Unclosed constant", which is invisible in a silent update."""
+
+    code = section("Code")
+
+    assert not [line for line in code if "ExpandConstant('{cm:" in line]
+    assert [line for line in code if "CustomMessage(" in line]
+
+
+def test_the_update_page_cannot_cost_the_install():
+    """Everything the page needs happens at startup, before a single file is written."""
+
+    code = section("Code")
+    start = next(index for index, line in enumerate(code) if line.startswith("procedure InitializeWizard;"))
+    body = "\n".join(code[start : start + 25])
+
+    assert "try" in body and "except" in body
+    assert "CreateActionPage" in body
+    assert "GetExceptionMessage" in body, "a swallowed exception with no log is the bug again"
