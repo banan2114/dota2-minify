@@ -8,7 +8,7 @@ import os
 import subprocess
 
 import conditions
-from core import base, constants, fs, log, output, utils
+from core import base, constants, fs, log, output, parallel, utils
 from patch import manifest_utils
 
 
@@ -78,6 +78,12 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
             log.write_warning(f"No assets found matching '{target_pattern}' in remap.json for {folder}")
             continue
 
+        # Reading the game VPK happens here, on this thread: the pak handle is shared with
+        # the rest of the run and its reads are not independent. What is slow - one
+        # Source2Viewer process per compiled file, each unpacking and decompiling - is the
+        # only part worth handing to a pool, and a mod with a broad pattern can need a
+        # dozen of them back to back.
+        jobs: list[tuple[str, bytes]] = []
         for path in target_paths:
             clean_path = path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
 
@@ -97,40 +103,51 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
                 if not any(src.encode("utf-8") in data for src in redirect_map.keys()):
                     continue
 
-                if clean_path.endswith("_c") and conditions.workshop_installed:
-                    source_rel = clean_path.removesuffix("_c")
-                    out_source = os.path.join(base.build_dir, source_rel)
-                    fs.create_dirs(os.path.dirname(out_source))
-
-                    temp_c = os.path.join(base.build_dir, clean_path)
-                    fs.create_dirs(os.path.dirname(temp_c))
-                    with open(temp_c, "wb") as f:
-                        f.write(data)
-
-                    res = subprocess.run(
-                        [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", out_source],
-                        capture_output=True,
-                        text=True,
-                        creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
-                    )
-                    fs.remove_path(temp_c)
-
-                    if res.returncode == 0 and os.path.exists(out_source):
-                        try:
-                            with utils.open_utf8(out_source) as f:
-                                source_content = f.read()
-
-                            for src_ref, dst_ref in redirect_map.items():
-                                source_content = source_content.replace(src_ref, dst_ref)
-
-                            with utils.open_utf8(out_source, "w") as f:
-                                f.write(source_content)
-
-                            output.add_text(f"Remapped references in {clean_path}", indent=True)
-                        except Exception as e:
-                            log.write_warning(f"Failed to remap references in '{out_source}': {e}")
-                    else:
-                        log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
-
+                jobs.append((clean_path, data))
             except Exception as e:
                 log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
+
+        def remap_one(job):
+            clean_path, data = job
+            try:
+                remap_file_contents(clean_path, data)
+            except Exception as e:
+                log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
+
+        def remap_file_contents(clean_path, data):
+            source_rel = clean_path.removesuffix("_c")
+            out_source = os.path.join(base.build_dir, source_rel)
+            fs.create_dirs(os.path.dirname(out_source))
+
+            temp_c = os.path.join(base.build_dir, clean_path)
+            fs.create_dirs(os.path.dirname(temp_c))
+            with open(temp_c, "wb") as f:
+                f.write(data)
+
+            res = subprocess.run(
+                [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", out_source],
+                capture_output=True,
+                text=True,
+                creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
+            )
+            fs.remove_path(temp_c)
+
+            if res.returncode != 0 or not os.path.exists(out_source):
+                log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
+                return
+
+            with utils.open_utf8(out_source) as f:
+                source_content = f.read()
+
+            for src_ref, dst_ref in redirect_map.items():
+                source_content = source_content.replace(src_ref, dst_ref)
+
+            with utils.open_utf8(out_source, "w") as f:
+                f.write(source_content)
+
+            output.add_text(f"Remapped references in {clean_path}", indent=True)
+
+        decompiles = [(path, data) for path, data in jobs if path.endswith("_c") and conditions.workshop_installed]
+        if decompiles:
+            # Four at a time: these are whole programs, and the ones here are short-lived.
+            parallel.run_parallel(remap_one, decompiles, "Remap decompile", workers=4)

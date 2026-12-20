@@ -5,6 +5,30 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.0] - 2026-12-20
+
+### Changed
+
+- The mods stage reports where its time goes: `mods` now has children for the scripts a mod
+  runs, its file copies, xml, blacklist, styling, replacer and remap. "mods: 15.5s" said
+  nothing about which of those to look at.
+
+### Performance
+
+- Blanking files is the most repeated work of a patch run, and it was paying for it twice.
+  A directory rule names every file under it and the shipped mods carry over a hundred such
+  rules, so the same file was blanked by more than one mod; the copy now happens once per
+  run, the blank file is read once per extension instead of once per copy, and the copies
+  no longer cost a future, a lock and a round trip through the GIL each: they are handed to
+  the pool in chunks. 31,800 blank files: 6.6s before, 2.0s after.
+- A remap rule decompiles one file per match, and those ran one after another: a mod whose
+  pattern matched nine models waited nine Source2Viewer startups in a row inside the mods
+  stage. They run four at a time now - four, because each one is a whole program. 100 files
+  of 0.3s: 30s before, 8.2s after. Reading the game pak stays on the calling thread, since
+  its handle is shared with the rest of the run.
+- A directory rule over files we ship no blank for writes one warning per extension instead
+  of one per file.
+
 ## [3.2.3] - 2026-12-20
 
 ### Fixed
