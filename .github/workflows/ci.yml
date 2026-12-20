@@ -93,9 +93,22 @@ jobs:
 
       - name: Cross-check the crate against the Python VPK library
         working-directory: .
+        shell: bash
         env:
           MINIFY_VPK_BIN: rust/minify-vpk/target/debug/minify-vpk${{ runner.os == 'Windows' && '.exe' || '' }}
-        run: uv run pytest tests/test_vpk_crosscheck.py -q
+        # The job log is only readable from the runner, so failures are repeated as
+        # annotations, which the API hands back for later inspection.
+        run: |
+          if [ ! -f "$MINIFY_VPK_BIN" ]; then
+            echo "::error title=crosscheck::no binary at $MINIFY_VPK_BIN"
+          fi
+          if uv run pytest tests/test_vpk_crosscheck.py -q > crosscheck.log 2>&1; then
+            exit 0
+          fi
+          grep -E "^(E |FAILED|> )|assert" crosscheck.log | head -10 | while IFS= read -r line; do
+            echo "::error title=crosscheck::${line}"
+          done
+          exit 1
 
   # The linters above run on Linux, which cannot catch Windows-only paths (separators,
   # `os.startfile`, the Inno Setup scripts). This job is also the only place where the
