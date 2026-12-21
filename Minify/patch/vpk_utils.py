@@ -28,6 +28,89 @@ def load_index(pak):
     return pak
 
 
+GAME_PAK_STAMP_SUFFIX = ".stamp"
+
+
+class PakIndex:
+    """The game pak's file list, and the archive itself only when its bytes are asked for.
+
+    Parsing that list costs about a second for the game's hundred thousand entries, and a
+    run needs the names long before it needs any bytes: the assets a mod hides, a remap
+    targets or a replacer points at are listed here, and the files themselves come out of
+    the archive through the native helper, which opens it on its own. So the list is kept
+    in `cache/gamepakcontents.txt` - the file the blacklist lookups already read - and the
+    archive is opened on the first `get_file`.
+    """
+
+    def __init__(self, pak_path, paths, pak=None):
+        self.vpk_path = pak_path
+        self._paths = paths
+        self._pak = pak
+
+    def __iter__(self):
+        return iter(self._paths)
+
+    def __len__(self):
+        return len(self._paths)
+
+    def get_file(self, path):
+        return self.open_pak().get_file(path)
+
+    def open_pak(self):
+        """The archive behind the list, parsed on first use."""
+        if self._pak is None:
+            self._pak = load_index(vpk.open(self.vpk_path))
+        return self._pak
+
+
+def _pak_stamp(pak_path, version) -> str:
+    """Identifies the install a cached list belongs to."""
+    try:
+        stat = os.stat(pak_path)
+        size, mtime = stat.st_size, stat.st_mtime_ns
+    except OSError:
+        size, mtime = 0, 0
+    return f"{size}:{mtime}:{version}"
+
+
+def _read_cached_listing(listing_path, stamp):
+    """The cached list, if it was written for this archive and game version."""
+    stamp_path = listing_path + GAME_PAK_STAMP_SUFFIX
+    try:
+        with utils.open_utf8(stamp_path) as file:
+            if file.read().strip() != stamp:
+                return None
+        with utils.open_utf8(listing_path) as file:
+            paths = file.read().split("\n")
+    except OSError:
+        return None
+    if paths and not paths[-1]:
+        paths.pop()
+    return paths or None
+
+
+def open_game_pak(pak_path, listing_path, version="") -> PakIndex:
+    """The game pak's file list, parsed only when the cache no longer describes this install.
+
+    An updated game, a moved install or a deleted cache all change the stamp, and the list
+    is rebuilt from the archive; otherwise the run reads a text file instead of walking a
+    hundred thousand entries out of the pak.
+    """
+    stamp = _pak_stamp(pak_path, version)
+    cached = _read_cached_listing(listing_path, stamp)
+    if cached:
+        return PakIndex(pak_path, cached)
+
+    pak = load_index(vpk.open(pak_path))
+    paths = list(pak)
+    fs.create_dirs(os.path.dirname(listing_path))
+    with utils.open_utf8(listing_path, "w") as file:
+        file.write("".join(f"{path}\n" for path in paths))
+    with utils.open_utf8(listing_path + GAME_PAK_STAMP_SUFFIX, "w") as file:
+        file.write(stamp)
+    return PakIndex(pak_path, paths, pak)
+
+
 def usable_blanks(blanks) -> dict[str, str]:
     """The blank entries whose blank file is still shipped: pak path -> blank file.
 

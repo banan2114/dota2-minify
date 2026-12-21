@@ -137,3 +137,30 @@ def test_the_blank_file_of_each_extension_is_named_not_read(paths):
         str(paths.parent / "blanks" / "blank.vmat_c"),
         str(paths.parent / "blanks" / "blank.vmdl_c"),
     }
+
+
+def test_a_staged_copy_of_a_hidden_file_is_removed(paths):
+    staged = paths / "materials" / "a.vmat_c"
+    staged.parent.mkdir(parents=True)
+    staged.write_bytes(b"a mod staged this before the rule hid it")
+    source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c"])
+
+    blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+
+    assert not staged.exists()
+    assert "materials/a.vmat_c" in blacklist.pak_blanks()
+
+
+def test_a_file_beside_a_hidden_one_is_left_alone(paths):
+    """The unstage step lists directories; it may only drop the paths this run blanked."""
+    keeper = paths / "materials" / "keep.vmat_c"
+    hidden = paths / "materials" / "a.vmat_c"
+    keeper.parent.mkdir(parents=True)
+    keeper.write_bytes(b"a mod that came later")
+    hidden.write_bytes(b"staged before the rule")
+    source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c"])
+
+    blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+
+    assert keeper.read_bytes() == b"a mod that came later"
+    assert not hidden.exists()

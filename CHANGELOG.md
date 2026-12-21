@@ -5,6 +5,27 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.8] - 2026-12-21
+
+### Changed
+
+- A remap's target assets are unpacked from the game's pak in one helper call instead of one
+  call per rule: opening that archive costs about a second, and a mod with two rules paid it
+  twice. A set too large to fit on one command line is still unpacked rule by rule.
+- Blanking no longer asks the file system about every hidden path on its own. The paths are
+  grouped by directory and each directory is listed once, which answers the same question for
+  tens of thousands of paths in a few thousand calls - on Windows a delete attempt on a file
+  that is not there is a full round trip, and that step was most of the blacklist's time.
+- A remap pattern is matched with a compiled pattern and case-insensitive matching instead of
+  `fnmatch.filter`, which normalizes every one of the game's hundred thousand paths first.
+- The game's file list is read from `cache/gamepakcontents.txt` when the stamp beside it still
+  describes the installed pak and game version, so the second spent parsing the archive's
+  index is paid when Dota updates instead of on every run. The archive itself is opened only
+  if a file has to be read through Python; the mods' assets come out of it through the helper.
+- The timing report nests a phase's breakdown under the phase it actually ran in: the same
+  name under two parents (`vpk dump` runs under both plugin hooks) showed the same summed
+  children twice, which is how a 0.1s phase came to report a child worth 1067% of it.
+
 ## [3.3.7] - 2026-12-21
 
 ### Fixed

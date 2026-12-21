@@ -170,3 +170,71 @@ def test_the_pak_is_not_read_from_a_worker(workspace, tmp_path, monkeypatch):
     )
 
     assert reads and set(reads) == {reader}
+
+
+@pytest.fixture
+def unpacked(monkeypatch):
+    """The native unpacker, replaced: records what it was asked for and writes the files."""
+    import os
+
+    calls = []
+
+    def fake_extract(pak_path, target_dir, paths, **kwargs):
+        calls.append(list(paths))
+        for path in paths:
+            local = os.path.join(target_dir, *path.split("/"))
+            os.makedirs(os.path.dirname(local), exist_ok=True)
+            with open(local, "wb") as handle:
+                handle.write(b'resource "old/path.vmdl" { ref "old/path.vmdl" }')
+        return True
+
+    monkeypatch.setattr(remap_processor.vpk_native, "extract", fake_extract)
+    remap_processor._drop_scratch()
+    return calls
+
+
+def test_two_rules_share_one_unpack_of_the_game_pak(workspace, decompiled, unpacked, tmp_path):
+    """Opening the game's pak costs about a second, so the rules' assets are unpacked together."""
+    pak = Pak({"models/a.vmdl_c": b"a", "models/b.vmdl_c": b"b"})
+    rules = {
+        "models/a.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+        "models/b.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+    }
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+
+    assert unpacked == [["models/a.vmdl_c", "models/b.vmdl_c"]]
+    assert len(decompiled) == 2
+
+
+def test_a_set_too_large_for_one_command_line_is_unpacked_rule_by_rule(
+    workspace, decompiled, unpacked, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(remap_processor, "MAX_BATCHED_UNPACK_CHARS", 30)
+    pak = Pak({"models/a.vmdl_c": b"a", "models/b.vmdl_c": b"b"})
+    rules = {
+        "models/a.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+        "models/b.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+    }
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+
+    assert unpacked == [["models/a.vmdl_c"], ["models/b.vmdl_c"]]
+    assert len(decompiled) == 2
+
+
+def test_an_asset_a_mod_already_staged_is_not_unpacked(workspace, decompiled, unpacked, tmp_path):
+    output, _ = workspace
+    staged = output / "models" / "a.vmdl_c"
+    staged.parent.mkdir(parents=True)
+    staged.write_bytes(b'resource "old/path.vmdl" { ref "old/path.vmdl" }')
+    pak = Pak({"models/a.vmdl_c": b"the game's own copy", "models/b.vmdl_c": b"b"})
+    rules = {
+        "models/a.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+        "models/b.vmdl_c": {"old/path.vmdl": "new/path.vmdl"},
+    }
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+
+    assert unpacked == [["models/b.vmdl_c"]]
+    assert len(decompiled) == 2
