@@ -107,3 +107,10 @@ def test_the_force_rebuild_setting_is_offered():
     schema = json.loads((ROOT / "Minify" / "bin" / "settings.json").read_text(encoding="utf-8"))
 
     assert any(item.get("key") == "force_rebuild" for item in schema)
+
+
+def test_a_kept_pak_is_decided_before_the_game_index_is_read():
+    """The skip must not pay for the listing it never walks the mods against."""
+    source = (ROOT / "Minify" / "patch" / "__init__.py").read_text(encoding="utf-8")
+
+    assert source.index('timing.phase("rebuild check")') < source.index('timing.phase("game pak index")')

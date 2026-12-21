@@ -301,3 +301,116 @@ def test_a_model_is_compiled_again_when_a_mesh_changes_under_it(tmp_path):
     assert compile_cache.restore(sources, second_output) == 0
     # The model and the changed mesh itself: its inert note was for the old mesh's bytes.
     assert compile_cache.pending(sources) == 2
+
+
+def _model_with_mesh(tmp_path, model, mesh):
+    """A first compile that made the model and nothing of its mesh: the mesh is inert."""
+    input_dir = stage(
+        tmp_path / "content",
+        {"models/tree_a.vmdl": model, "models/tree_a_model.dmx": mesh},
+    )
+    output_dir = stage(tmp_path / "game", {})
+    target = os.path.join(output_dir, "models", "tree_a.vmdl_c")
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as handle:
+        handle.write(b"compiled")
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+    return output_dir
+
+
+def test_inert_meshes_leave_the_input_with_their_restored_model(tmp_path):
+    """The compiler scans its whole input first: a restored model's meshes go with it."""
+    _model_with_mesh(tmp_path, b"model", b"mesh")
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model", "models/tree_a_model.dmx": b"mesh"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 1
+    assert compile_cache.trim_input(sources, second_input, second_output) == 1
+    assert not os.path.exists(os.path.join(second_input, "models", "tree_a_model.dmx"))
+    assert compile_cache.pending(sources) == 0
+
+
+def test_inert_meshes_stay_when_their_model_still_needs_compiling(tmp_path):
+    """A mesh is only read while compiling its model: pending models keep theirs."""
+    _model_with_mesh(tmp_path, b"model", b"mesh")
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model changed", "models/tree_a_model.dmx": b"mesh"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 0
+    assert compile_cache.trim_input(sources, second_input, second_output) == 0
+    assert os.path.exists(os.path.join(second_input, "models", "tree_a_model.dmx"))
+    assert os.path.exists(os.path.join(second_input, "models", "tree_a.vmdl"))
+
+
+def test_a_copy_through_leaves_the_input_even_when_something_compiles(tmp_path):
+    """Copy-throughs are put in the output by the patch itself, compiler run or not."""
+    files = {"models/tree_a.vmdl": b"model", "data/notes.txt": b"plain text"}
+    input_dir = stage(tmp_path / "content", files)
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    os.makedirs(os.path.join(output_dir, "data"))
+    with open(os.path.join(output_dir, "data", "notes.txt"), "wb") as handle:
+        handle.write(b"plain text")
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model changed", "data/notes.txt": b"plain text"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 0
+    assert compile_cache.trim_input(sources, second_input, second_output) == 1
+    assert not os.path.exists(os.path.join(second_input, "data", "notes.txt"))
+    assert compile_cache.pending(sources) == 1
+    with open(os.path.join(second_output, "data", "notes.txt"), "rb") as handle:
+        assert handle.read() == b"plain text"
+
+
+def test_a_shipped_compiled_file_leaves_the_input_once_its_source_is_restored(tmp_path):
+    files = {"models/tree_a.vmdl": b"model", "models/from_mod.vmdl_c": b"shipped by a mod"}
+    input_dir = stage(tmp_path / "content", files)
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+
+    second_input = stage(tmp_path / "content2", files)
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 1
+    assert compile_cache.trim_input(sources, second_input, second_output) == 1
+    assert not os.path.exists(os.path.join(second_input, "models", "from_mod.vmdl_c"))
+    with open(os.path.join(second_output, "models", "from_mod.vmdl_c"), "rb") as handle:
+        assert handle.read() == b"shipped by a mod"
+
+
+def test_a_shipped_compiled_file_stays_while_its_source_compiles(tmp_path):
+    """Which of a pending source and a shipped compiled file wins is the compiler's call."""
+    files = {"models/tree_a.vmdl": b"model", "models/tree_a.vmdl_c": b"shipped by a mod"}
+    input_dir = stage(tmp_path / "content", files)
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model changed", "models/tree_a.vmdl_c": b"shipped by a mod"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 0
+    assert compile_cache.trim_input(sources, second_input, second_output) == 0
+    assert os.path.exists(os.path.join(second_input, "models", "tree_a.vmdl_c"))

@@ -12,6 +12,12 @@ The compile step puts back the answers it recognises, removes those sources from
 and hands the compiler only what is left. Every answer is an entry of its own, written last
 like every other entry in the cache, so a run cancelled halfway costs nothing more than
 compiling again next time.
+
+What is left matters as much as what was taken out: the compiler scans its whole input
+before it compiles anything, so a run with one changed source still paid for looking at
+every mesh beside the restored ones. `trim_input` therefore also takes out the inert files
+of folders whose compilable sources were all restored, and puts copy-through files (and
+already-compiled files a mod shipped) in the output itself, in every run.
 """
 
 import hashlib
@@ -279,3 +285,66 @@ def copy_throughs(sources, input_dir, output_dir, stamp=None) -> int:
             if _copy_if_missing(path, output_dir, os.path.relpath(path, input_dir)):
                 copied += 1
     return copied
+
+
+def _compilable(path) -> bool:
+    return os.path.splitext(path)[1].lower() in COMPILES_EXTENSIONS
+
+
+def trim_input(sources, input_dir, output_dir, stamp=None) -> int:
+    """Takes out of the compiler's input everything this run has already answered for.
+
+    Three kinds of file leave, and the count returned is how many did:
+
+    - A copy-through file is put in the output here, where the output has nothing yet, and
+      taken out: the compiler would only have copied it unchanged on its way past.
+    - An inert file leaves when every compilable source in its folder was restored. It is
+      only ever read while compiling a neighbour in that folder, and none of them is being
+      compiled. In a folder still waiting on the compiler it stays, meshes and all.
+    - An already-compiled file a mod shipped is put in the output and taken out, unless
+      its source is still in the input waiting to be compiled: then it stays, and which of
+      the two the output ends up with is the compiler's call, as it always was.
+
+    A file that could not be put in the output stays in the input for the compiler. The
+    compiler scans its whole input before compiling anything - on the machine this was
+    measured on, that scan was most of a changed run's compile - so what leaves here is
+    what a one-file change no longer pays for.
+    """
+    stamp = rescomp_stamp() if stamp is None else stamp
+    present = {relative for path, (relative, _, _) in sources.items() if os.path.isfile(path)}
+    settled: set[str] = set()
+    folders: dict[str, list[str]] = {}
+    for path in sources:
+        folders.setdefault(os.path.dirname(path), []).append(path)
+    for folder, paths in folders.items():
+        compilable = [path for path in paths if _compilable(path)]
+        if compilable and all(not os.path.isfile(path) for path in compilable):
+            settled.add(folder)
+
+    trimmed = 0
+    for path, (relative, companions, digest) in sources.items():
+        if not os.path.isfile(path) or digest is None:
+            continue
+        key = _key(relative, companions, digest, stamp)
+        if file_cache.marked(ROOT, key, COPY_THROUGH):
+            _copy_if_missing(path, output_dir, relative)
+            if os.path.exists(os.path.join(output_dir, relative)):
+                fs.remove_path(path)
+                trimmed += 1
+        elif file_cache.marked(ROOT, key, INERT) and os.path.dirname(path) in settled:
+            fs.remove_path(path)
+            trimmed += 1
+
+    for folder, _, names in os.walk(input_dir):
+        for name in names:
+            if not name.endswith(COMPILED_SUFFIX):
+                continue
+            path = os.path.join(folder, name)
+            relative = os.path.relpath(path, input_dir)
+            if relative[: -len(COMPILED_SUFFIX)] in present:
+                continue
+            _copy_if_missing(path, output_dir, relative)
+            if os.path.exists(os.path.join(output_dir, relative)):
+                fs.remove_path(path)
+                trimmed += 1
+    return trimmed
