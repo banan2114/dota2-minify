@@ -99,14 +99,33 @@ def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_sett
         )
 
     with timing.phase("blacklist unstage"):
-        for line in pending:
-            if line in _templates:
-                # A file a mod staged before this rule hid it is the one that would have
-                # been overwritten: drop it, so the blank entry is what the pak carries.
+        # A file a mod staged before this rule hid it is the one that would have been
+        # overwritten: drop it, so the blank entry is what the pak carries. Asking the file
+        # system about each hidden path on its own is what this used to do, and on Windows a
+        # delete attempt on a file that is not there is a full round trip - tens of
+        # thousands of them. One listing per directory answers the same question.
+        for directory, names in _hidden_by_directory(pending).items():
+            try:
+                present = set(os.listdir(directory))
+            except OSError:
+                continue
+            for name in names & present:
                 try:
-                    os.remove(os.path.join(constants.minify_dota_compile_output_path, line))
+                    os.remove(os.path.join(directory, name))
                 except OSError:
                     pass
+
+
+def _hidden_by_directory(pending) -> dict[str, set[str]]:
+    """The hidden paths this run blanked, grouped as directory -> file names in the output."""
+    grouped: dict[str, set[str]] = {}
+    for line in pending:
+        if line not in _templates:
+            continue
+        directory, _, name = line.replace("\\", "/").rpartition("/")
+        target = os.path.join(constants.minify_dota_compile_output_path, *directory.split("/"))
+        grouped.setdefault(target, set()).add(name)
+    return grouped
 
 
 def process_dir(index, line, folder):

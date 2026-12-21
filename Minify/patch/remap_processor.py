@@ -1,5 +1,6 @@
 import fnmatch
 import os
+import re
 import subprocess
 
 try:
@@ -15,6 +16,36 @@ from patch import manifest_utils, vpk_native
 # time owns it: it is emptied when a remap starts and when the last one is done with it.
 SCRATCH_DIR = os.path.join(base.cache_dir, "remap-scratch")
 
+# The helper is handed its paths on the command line, and Windows stops at 32767 characters:
+# a set that fits is unpacked in one call, a set that does not is unpacked rule by rule.
+MAX_BATCHED_UNPACK_CHARS = 24000
+
+# `fnmatch.filter` normalizes case on Windows (`normcase`, per entry); a pattern translated
+# once and matched with the same case handling does the same job without touching each of
+# the hundred thousand paths in the game's listing.
+_CASE_INSENSITIVE = os.name == "nt"
+
+
+def _compile_matcher(pattern: str):
+    """A matcher for one pak path pattern, compiled once for the whole listing."""
+    return re.compile(fnmatch.translate(pattern), re.IGNORECASE if _CASE_INSENSITIVE else 0).match
+
+
+def _fits_one_command_line(paths) -> bool:
+    """Whether the helper can be handed all of these paths at once."""
+    budget = MAX_BATCHED_UNPACK_CHARS
+    for path in paths:
+        budget -= len(path) + len(" --only ")
+        if budget < 0:
+            return False
+    return True
+
+
+def _reset_scratch() -> None:
+    """Empties what an earlier run left behind: this run's unpacking goes into a clean one."""
+    if os.path.isdir(SCRATCH_DIR):
+        fs.remove_path(SCRATCH_DIR)
+
 
 def _unpack_targets(dota_pak_contents, paths) -> dict[str, str]:
     """Unpacks the listed pak entries with the helper: pak path -> file on disk.
@@ -25,8 +56,6 @@ def _unpack_targets(dota_pak_contents, paths) -> dict[str, str]:
     if not paths:
         return {}
     pak_path = getattr(dota_pak_contents, "vpk_path", None)
-    if os.path.isdir(SCRATCH_DIR):
-        fs.remove_path(SCRATCH_DIR)
     if not vpk_native.extract(pak_path, SCRATCH_DIR, paths, timing_parent="mod remap"):
         return {}
 
@@ -63,6 +92,11 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
         return
 
     settings = manifest_utils.get_effective_settings(mod_cfg, mod_settings)
+
+    # Rules are resolved first and their assets unpacked in one go: opening the game's pak
+    # in the helper costs about a second, which used to be paid once per rule - two rules
+    # were most of a remap's time before any file was read.
+    plans: list[tuple[dict[str, str], list[str]]] = []
 
     for target_pattern, rule_val in rules.items():
         if not target_pattern or not rule_val or not isinstance(rule_val, dict):
@@ -103,9 +137,8 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
 
         with timing.phase("remap target matching"):
             if any(c in target_pattern for c in ("*", "?", "[")):
-                # filter compiles and normalizes the glob once, rather than calling
-                # fnmatch.fnmatch (including normcase) for every entry in the pak list.
-                target_paths = fnmatch.filter(dota_pak_contents, target_pattern)
+                matcher = _compile_matcher(target_pattern)
+                target_paths = [path for path in dota_pak_contents if matcher(path)]
             else:
                 target_paths = [target_pattern]
 
@@ -113,21 +146,38 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
             log.write_warning(f"No assets found matching '{target_pattern}' in remap.json for {folder}")
             continue
 
-        # Reading the game VPK happens here, on this thread: the pak handle is shared with
-        # the rest of the run and its reads are not independent. What is slow - one
-        # Source2Viewer process per compiled file, each unpacking and decompiling - is the
-        # only part worth handing to a pool, and a mod with a broad pattern can need a
-        # dozen of them back to back.
         clean_paths = [path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/") for path in target_paths]
-        # The compiled assets come out of the pak one 64 KiB read at a time in Python; the
-        # helper unpacks the whole set in native code, so the slow part of a broad pattern
-        # is done once instead of per file.
-        from_pak = [
-            path
-            for path in clean_paths
-            if not os.path.exists(os.path.join(constants.minify_dota_compile_output_path, path))
-        ]
-        unpacked = _unpack_targets(dota_pak_contents, from_pak)
+        plans.append((redirect_map, clean_paths))
+
+    if not plans:
+        return
+
+    # The compiled assets come out of the pak one 64 KiB read at a time in Python; the
+    # helper unpacks a whole set in native code, so the slow part of a broad pattern is
+    # done once instead of per file.
+    unpacked: dict[str, str] = {}
+    from_pak: list[str] = []
+    seen: set[str] = set()
+    for _, clean_paths in plans:
+        for path in clean_paths:
+            if path in seen:
+                continue
+            seen.add(path)
+            if not os.path.exists(os.path.join(constants.minify_dota_compile_output_path, path)):
+                from_pak.append(path)
+
+    if from_pak:
+        _reset_scratch()
+        if _fits_one_command_line(from_pak):
+            unpacked = _unpack_targets(dota_pak_contents, from_pak)
+    from_pak_set = set(from_pak)
+
+    for redirect_map, clean_paths in plans:
+        # A set too large for one command line is unpacked rule by rule, the way it was
+        # always done, so the helper is never asked for more than it can carry.
+        missing = [path for path in clean_paths if path in from_pak_set and path not in unpacked]
+        if missing:
+            unpacked.update(_unpack_targets(dota_pak_contents, missing))
 
         jobs: list[tuple[str, bytes]] = []
         encoded_sources = tuple(src.encode("utf-8") for src in redirect_map)

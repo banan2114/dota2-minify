@@ -154,3 +154,42 @@ def test_a_phase_inside_a_phase_is_a_breakdown_of_it():
     assert any(line.startswith("  -> vpk dump:") for line in report)
     assert any(line.startswith("  -> vpk open: 1.0s") for line in report)
     assert not any(line.startswith("vpk dump:") for line in report)
+
+
+def test_each_occurrence_of_a_phase_reports_its_own_children():
+    """`vpk dump` runs under both plugin hooks; each run reports its own helper time.
+
+    Keyed by name, the children of the first occurrence were shown under the second one too,
+    which is how a 0.1s phase came to report a child worth 1067% of it.
+    """
+    timing.reset()
+    with timing.phase("plugins pre-build"):
+        for _ in range(3):
+            with timing.phase("vpk dump"):
+                timing.record("rust helper", 0.10)
+    with timing.phase("plugins post-build"):
+        with timing.phase("vpk dump"):
+            timing.record("rust helper", 0.10)
+
+    report = timing.as_report()
+
+    helper_lines = [line for line in report if "-> rust helper" in line]
+    assert len(helper_lines) == 2
+    assert helper_lines[0].startswith("    -> rust helper: 0.3s (")
+    assert helper_lines[0].endswith("of vpk dump, 3x)")
+    assert helper_lines[1].startswith("    -> rust helper: 0.1s (")
+    assert helper_lines[1].endswith("of vpk dump, 1x)")
+
+
+def test_a_child_recorded_outside_its_parent_block_keeps_its_ancestors():
+    """`vpk_native` reports into the phase it was called for, from outside its block."""
+    timing.reset()
+    with timing.phase("mods"):
+        with timing.phase("mod remap"):
+            timing.record("remap asset reads", 1.0)
+    timing.record("vpk extract", 0.5, parent="mod remap")
+
+    report = timing.as_report()
+
+    nested = [line for line in report if line.startswith("    -> vpk extract: 0.5s (")]
+    assert nested and nested[0].endswith("of mod remap, 1x)")

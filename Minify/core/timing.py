@@ -10,8 +10,15 @@ import time
 
 _totals: dict[str, float] = {}
 _counts: dict[str, int] = {}
-_children: dict[str, dict[str, float]] = {}
-_child_counts: dict[str, dict[str, int]] = {}
+# Children are keyed by the path of their parent (`("mods", "mod remap")`), not by its name:
+# "vpk dump" runs under both plugin hooks, and a name-keyed tree showed the same summed
+# children twice - once per occurrence - which is how a 0.1s phase came to report a child
+# worth 1067% of it.
+_children: dict[tuple[str, ...], dict[str, float]] = {}
+_child_counts: dict[tuple[str, ...], dict[str, int]] = {}
+# Where a phase last recorded itself, so a later `record(..., parent=...)` from outside its
+# `with` block still lands under the right ancestors.
+_paths: dict[str, tuple[str, ...]] = {}
 _active: list[str] = []
 _started: float | None = None
 
@@ -23,6 +30,7 @@ def reset() -> None:
     _counts.clear()
     _children.clear()
     _child_counts.clear()
+    _paths.clear()
     _active.clear()
     _started = time.perf_counter()
 
@@ -36,16 +44,31 @@ def record(name: str, seconds: float, parent: str | None = None) -> None:
     "vpk pack", for instance).
     """
     seconds = max(seconds, 0.0)
-    if parent is None and _active:
-        parent = _active[-1]
-    if parent:
-        bucket = _children.setdefault(parent, {})
+    path = _parent_path(parent)
+    if path and path[-1] == name:
+        # A phase that is still open while it reports itself: it is not its own parent.
+        path = path[:-1]
+    _paths[name] = path + (name,)
+    if path:
+        bucket = _children.setdefault(path, {})
         bucket[name] = bucket.get(name, 0.0) + seconds
-        counts = _child_counts.setdefault(parent, {})
+        counts = _child_counts.setdefault(path, {})
         counts[name] = counts.get(name, 0) + 1
         return
     _totals[name] = _totals.get(name, 0.0) + seconds
     _counts[name] = _counts.get(name, 0) + 1
+
+
+def _parent_path(parent: str | None) -> tuple[str, ...]:
+    """The open phases a phase belongs under, as a path from the top of the report."""
+    if parent is None:
+        return tuple(_active)
+    for index in range(len(_active) - 1, -1, -1):
+        if _active[index] == parent:
+            return tuple(_active[: index + 1])
+    # Reported from outside its own block (`vpk_native` hands in the phase it belongs to),
+    # so use where that phase last measured itself instead of the current stack.
+    return _paths.get(parent, (parent,))
 
 
 class _Phase:
@@ -99,25 +122,24 @@ def as_report() -> list:
     if not _totals and not _children:
         return []
 
-    # Render each phase once, nested beneath its measured parent. A child phase is also
-    # a parent for its own breakdown (for example, mods -> mod remap -> remap decompile),
-    # so flattening children whose parent is not a top-level total double-counts elapsed
-    # time and can make the report exceed wall-clock duration.
+    # Each phase is rendered once, nested beneath the phase it ran in, and its own children
+    # are looked up by its path - so the two "vpk dump" occurrences report their own
+    # helper time instead of the same summed figure twice.
     totals = dict(_totals)
     counts = dict(_counts)
-    child_names = {name for children in _children.values() for name in children}
 
-    # Preserve useful data if a parent phase failed to record its own duration: promote
-    # its direct children, but only when that parent is genuinely unreachable in the tree.
-    for parent, children in _children.items():
-        if parent in _totals or parent in child_names:
+    # A phase that never recorded its own duration (it raised before its block closed, or a
+    # helper reports into a name nobody timed) would swallow its children: show those at the
+    # top level so their seconds are not lost.
+    for path, children in _children.items():
+        if path[-1] in _paths:
             continue
-        parent_counts = _child_counts.get(parent, {})
+        path_counts = _child_counts.get(path, {})
         for name, seconds in children.items():
             if name in _totals:
                 continue
             totals[name] = totals.get(name, 0.0) + seconds
-            counts[name] = counts.get(name, 0) + parent_counts.get(name, 1)
+            counts[name] = counts.get(name, 0) + path_counts.get(name, 1)
 
     total = sum(totals.values())
     lines = []
@@ -128,7 +150,8 @@ def as_report() -> list:
         share: float,
         count: int,
         depth: int,
-        ancestry: set[str],
+        path: tuple[str, ...],
+        ancestry: frozenset[str],
         parent_name: str | None = None,
     ) -> None:
         indent = "  " * depth
@@ -140,16 +163,25 @@ def as_report() -> list:
         if name in ancestry:
             return
         ancestry = ancestry | {name}
-        children = _children.get(name, {})
-        child_counts = _child_counts.get(name, {})
+        children = _children.get(path, {})
+        child_counts = _child_counts.get(path, {})
         for child_name, child_seconds in sorted(children.items(), key=lambda item: item[1], reverse=True):
             child_share = (child_seconds / seconds * 100) if seconds else 0.0
             child_count = child_counts.get(child_name, 1)
-            append_phase(child_name, child_seconds, child_share, child_count, depth + 1, ancestry, name)
+            append_phase(
+                child_name,
+                child_seconds,
+                child_share,
+                child_count,
+                depth + 1,
+                path + (child_name,),
+                ancestry,
+                name,
+            )
 
     for name, seconds in sorted(totals.items(), key=lambda item: item[1], reverse=True):
         share = (seconds / total * 100) if total else 0.0
-        append_phase(name, seconds, share, counts.get(name, 1), 0, set())
+        append_phase(name, seconds, share, counts.get(name, 1), 0, (name,), frozenset())
 
     if total:
         lines.append(f"total measured: {total:.1f}s")

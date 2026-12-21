@@ -148,10 +148,15 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         dota_version_changed = current_dota_version != cached_dota_version
 
         # Reading the file list is the one expensive part of opening the game's pak, and
-        # the run walks that list several times: parsed here once it costs what it cost
-        # before, and every walk after it is free.
+        # the run walks that list several times. It is kept in the cache the blacklist
+        # lookups already read, and the archive itself is opened only if a file has to be
+        # read in Python - the assets come out of it through the native helper.
         with timing.phase("game pak index"):
-            dota_pak_contents = vpk_utils.load_index(vpk.open(constants.dota_game_pak_path))
+            dota_pak_contents = vpk_utils.open_game_pak(
+                constants.dota_game_pak_path,
+                base.gamepakcontents_file_dir,
+                current_dota_version,
+            )
         dota_extracts = []
         core_extracts = []
 
@@ -288,15 +293,13 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                                 for path, mods in processed_xml.items():
                                     xml_modifications.setdefault(path, []).extend(mods)
 
+                        # The stamp says which game version the mods were compiled for, so
+                        # it is written here, by the first mod that actually runs: a run
+                        # cancelled before this point has to patch again next time.
                         if not game_contents_file_init:
-                            gamepakcontents_path = base.gamepakcontents_file_dir
-                            if dota_version_changed or not os.path.exists(gamepakcontents_path):
-                                with utils.open_utf8(gamepakcontents_path, "w") as file:
-                                    for filepath in dota_pak_contents:
-                                        file.write(filepath + "\n")
-                                if current_dota_version:
-                                    with utils.open_utf8(base.dota_steam_inf_cache, "w") as file:
-                                        file.write(current_dota_version)
+                            if dota_version_changed and current_dota_version:
+                                with utils.open_utf8(base.dota_steam_inf_cache, "w") as file:
+                                    file.write(current_dota_version)
                             game_contents_file_init = True
 
                         # ------------------------------- blacklist.txt ------------------------------ #

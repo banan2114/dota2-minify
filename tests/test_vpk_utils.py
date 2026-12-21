@@ -279,3 +279,82 @@ def test_a_hidden_entry_of_the_wrong_size_is_named(tmp_path):
 
     assert len(wrong_size) == 1
     assert wrong_size[0].startswith("materials/hidden/a.vmat_c (")
+
+
+class FakePak:
+    """Just enough of the game pak: a file list and a parses-it counter."""
+
+    def __init__(self, paths, tree=None):
+        self.paths = list(paths)
+        self.tree = tree
+        self.reads = 0
+
+    def __iter__(self):
+        return iter(self.paths)
+
+    def read_index(self):
+        self.reads += 1
+        self.tree = {}
+
+    def get_file(self, path):
+        return ("bytes of " + path) if path in self.paths else None
+
+
+def _pak_file(tmp_path, size=4096):
+    pak = tmp_path / "pak01_dir.vpk"
+    pak.write_bytes(b"\0" * size)
+    return str(pak)
+
+
+def test_the_game_pak_list_is_read_once_and_reused(tmp_path, monkeypatch):
+    """The list is parsed from the archive the first time and read from the cache after."""
+    pak_path = _pak_file(tmp_path)
+    listing = str(tmp_path / "gamepakcontents.txt")
+    opened = []
+
+    def fake_open(path):
+        opened.append(path)
+        return FakePak(["materials/a.vmat_c", "models/b.vmdl_c"])
+
+    monkeypatch.setattr(vpk_utils.vpk, "open", fake_open)
+
+    first = vpk_utils.open_game_pak(pak_path, listing, "1234")
+    second = vpk_utils.open_game_pak(pak_path, listing, "1234")
+
+    assert list(first) == ["materials/a.vmat_c", "models/b.vmdl_c"]
+    assert list(second) == list(first)
+    # The second run never opened the archive: that is the second it saves.
+    assert opened == [pak_path]
+    assert len(second) == 2
+
+
+def test_a_changed_game_version_or_archive_rebuilds_the_list(tmp_path, monkeypatch):
+    pak_path = _pak_file(tmp_path)
+    listing = str(tmp_path / "gamepakcontents.txt")
+    opened = []
+    monkeypatch.setattr(vpk_utils.vpk, "open", lambda path: opened.append(path) or FakePak(["old/path.vmat_c"]))
+
+    vpk_utils.open_game_pak(pak_path, listing, "1234")
+    vpk_utils.open_game_pak(pak_path, listing, "5678")
+
+    with open(pak_path, "r+b") as file:
+        file.truncate(8192)
+    vpk_utils.open_game_pak(pak_path, listing, "5678")
+
+    assert len(opened) == 3
+
+
+def test_the_archive_is_opened_only_when_a_file_is_read(tmp_path, monkeypatch):
+    pak_path = _pak_file(tmp_path)
+    listing = str(tmp_path / "gamepakcontents.txt")
+    monkeypatch.setattr(vpk_utils.vpk, "open", lambda path: FakePak(["materials/a.vmat_c"]))
+    vpk_utils.open_game_pak(pak_path, listing, "1234")  # the run that fills the cache
+
+    opened = []
+    monkeypatch.setattr(vpk_utils.vpk, "open", lambda path: opened.append(path) or FakePak(["materials/a.vmat_c"]))
+    cached = vpk_utils.open_game_pak(pak_path, listing, "1234")
+
+    assert list(cached) == ["materials/a.vmat_c"]
+    assert opened == []
+    assert cached.get_file("materials/a.vmat_c") == "bytes of materials/a.vmat_c"
+    assert opened == [pak_path]
