@@ -10,6 +10,7 @@ from patch import manifest_utils, pak_cache
 # extension instead of once per copy - tens of thousands of copies of a few hundred bytes.
 _blanked: set[str] = set()
 _made_dirs: set[str] = set()
+FILE_WRITE_BATCH_SIZE = 32
 
 
 def reset() -> None:
@@ -84,20 +85,46 @@ def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_sett
             f"[Invalid Extension] '{line}' in 'mods/{os.path.basename(folder)}/blacklist.txt' does not end in one of the valid extensions -> {blank_file_extensions}"
         )
 
-    copyable = [line for line in pending if os.path.splitext(line)[1] in blank_bytes]
+    with timing.phase("blacklist file preparation"):
+        groups: dict[str, list[tuple[str, str, bytes]]] = {}
+        for line in pending:
+            _, extension = os.path.splitext(line)
+            if extension not in blank_bytes:
+                continue
+            target_path = os.path.join(constants.minify_dota_compile_output_path, line)
+            target_dir = os.path.dirname(target_path)
+            groups.setdefault(target_dir, []).append((line, target_path, blank_bytes[extension]))
 
-    def copy_blank_file(line):
-        path, extension = os.path.splitext(line)
-        target_dir = os.path.join(constants.minify_dota_compile_output_path, os.path.dirname(path))
-        if target_dir not in _made_dirs:
-            fs.create_dirs(target_dir)
-            _made_dirs.add(target_dir)
+        failed_dirs = set()
+        for target_dir in groups:
+            if target_dir in _made_dirs:
+                continue
+            try:
+                fs.create_dirs(target_dir)
+                _made_dirs.add(target_dir)
+            except Exception:
+                failed_dirs.add(target_dir)
 
-        with open(os.path.join(constants.minify_dota_compile_output_path, path + extension), "wb") as target:
-            target.write(blank_bytes[extension])
+        batches = [
+            (target_dir, group[index : index + FILE_WRITE_BATCH_SIZE])
+            for target_dir, group in groups.items()
+            for index in range(0, len(group), FILE_WRITE_BATCH_SIZE)
+        ]
+
+    def copy_blank_batch(batch):
+        target_dir, entries = batch
+        for line, target_path, contents in entries:
+            if target_dir in failed_dirs:
+                log.write_warning(f"Blank file failed for {line}")
+                continue
+            try:
+                with open(target_path, "wb") as target:
+                    target.write(contents)
+            except Exception:
+                log.write_warning(f"Blank file failed for {line}")
 
     with timing.phase("blacklist file writes"):
-        parallel.run_parallel(copy_blank_file, copyable, "Blank file")
+        parallel.run_parallel(copy_blank_batch, batches, "Blank file")
 
 
 def process_dir(index, line, folder):

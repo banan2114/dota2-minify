@@ -48,6 +48,11 @@ def handed_over(monkeypatch):
     return calls
 
 
+def handed_over_paths(calls):
+    """Flattens directory batches back into the blacklist paths they contain."""
+    return [[line for _, entries in call for line, _, _ in entries] for call in calls]
+
+
 def write_blacklist(tmp_path, name, lines):
     folder = tmp_path / name
     folder.mkdir()
@@ -69,7 +74,7 @@ def test_the_same_line_twice_is_one_copy(paths, handed_over):
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over == [["materials/a.vmat_c"]]
+    assert handed_over_paths(handed_over) == [["materials/a.vmat_c"]]
 
 
 def test_another_mod_blanking_the_same_file_is_not_work(paths, handed_over):
@@ -79,7 +84,7 @@ def test_another_mod_blanking_the_same_file_is_not_work(paths, handed_over):
     blacklist.process(first, "one", (".vmat_c", ".vmdl_c", ".txt"))
     blacklist.process(second, "two", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over[1] == []
+    assert handed_over_paths(handed_over)[1] == []
 
 
 def test_a_new_run_blanks_again(paths, handed_over):
@@ -89,7 +94,7 @@ def test_a_new_run_blanks_again(paths, handed_over):
     blacklist.reset()
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over == [["materials/a.vmat_c"], ["materials/a.vmat_c"]]
+    assert handed_over_paths(handed_over) == [["materials/a.vmat_c"], ["materials/a.vmat_c"]]
 
 
 def test_a_directory_rule_reaches_every_file(paths, handed_over, monkeypatch):
@@ -98,8 +103,35 @@ def test_a_directory_rule_reaches_every_file(paths, handed_over, monkeypatch):
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert sorted(handed_over[0]) == ["materials/x/a.vmat_c", "materials/x/b.vmdl_c"]
+    assert sorted(handed_over_paths(handed_over)[0]) == ["materials/x/a.vmat_c", "materials/x/b.vmdl_c"]
     assert (paths / "materials" / "x" / "b.vmdl_c").read_bytes() == b"BLANK"
+
+
+def test_large_directory_is_split_into_file_batches(paths, handed_over):
+    lines = [f"materials/batch/{index}.vmat_c" for index in range(70)]
+    source = write_blacklist(paths.parent, "mod", lines)
+
+    blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+
+    assert len(handed_over[0]) == 3
+    assert sorted(handed_over_paths(handed_over)[0]) == sorted(lines)
+    assert sum(1 for _ in (paths / "materials" / "batch").glob("*.vmat_c")) == len(lines)
+
+
+def test_a_directory_creation_failure_warns_for_each_file(paths, handed_over, monkeypatch):
+    warnings = []
+
+    def fail_create_dirs(path):
+        raise OSError(path)
+
+    monkeypatch.setattr(blacklist.fs, "create_dirs", fail_create_dirs)
+    monkeypatch.setattr(blacklist.log, "write_warning", warnings.append)
+    source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c", "materials/b.vmat_c"])
+
+    blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+
+    assert len(warnings) == 2
+    assert all("Blank file failed" in warning for warning in warnings)
 
 
 def test_an_extension_with_no_blank_file_warns_once(paths, handed_over, monkeypatch):

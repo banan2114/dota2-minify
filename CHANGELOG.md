@@ -23,6 +23,13 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 - Trim the README to this fork's information and required source/license credit; remove the
   unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
 
+## [3.3.6] - 2026-12-21
+
+### Changed
+
+- Batch blacklist placeholder writes by output directory and pre-create each directory once,
+  reducing repeated path checks while keeping file writes parallel in small groups.
+
 ## [3.3.5] - 2026-12-21
 
 ### Fixed
