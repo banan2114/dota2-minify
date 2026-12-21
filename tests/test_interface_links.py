@@ -46,7 +46,7 @@ DOCS_LINKS = {
     "https://raw.githubusercontent.com/Dota-Modding-Community/community/main",
     "https://github.com/banan2114/dota2-minify#readme",
     "https://github.com/banan2114/dota2-minify",
-    "https://github.com/banan2114/dota2-minify/issues/new/choose",
+    "https://github.com/banan2114",
     "https://github.com/banan2114/dota2-minify/releases",
     "https://github.com/Dota-Modding-Community/community",
     "https://discord.com/invite/PBvG8D9MxT",  # the d2pfx plugin's own server
@@ -106,6 +106,29 @@ def test_nothing_links_back_to_the_project_this_one_came_from(sources):
                 guilty.setdefault(str(path.relative_to(ROOT)), []).append(name)
 
     assert not guilty, f"links that lead to another project: {guilty}"
+
+
+def test_readme_badges_describe_this_fork():
+    source = (ROOT / "README.md").read_text(encoding="utf-8").split("## Features", 1)[0]
+
+    assert "github/v/release/banan2114/dota2-minify" in source
+    assert "github/actions/workflow/status/banan2114/dota2-minify/ci.yml" in source
+    assert "github.com/Egezenn/dota2-minify/releases" not in source
+    assert "egezenn.github.io/dota2-minify" not in source
+
+
+def test_development_guide_uses_this_repository():
+    source = (DOCS / "wiki" / "development.md").read_text(encoding="utf-8")
+
+    assert "git clone https://github.com/banan2114/dota2-minify.git" in source
+    assert "git clone https://github.com/Egezenn/dota2-minify" not in source
+
+
+def test_site_does_not_advertise_the_disabled_issue_form():
+    source = (DOCS / "index.html").read_text(encoding="utf-8")
+
+    assert "/issues/new/choose" not in source
+    assert 'href="https://github.com/banan2114"' in source
 
 
 def test_the_site_offers_one_mirror_and_it_is_this_repository():

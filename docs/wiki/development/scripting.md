@@ -51,7 +51,7 @@ if __name__ == "__main__":
     main()
 ```
 
-The Minify runner imports the script and calls its `main()` function, so keep hook logic in `main()` (not only under the `__main__` guard). Adding Minify's source directory to `sys.path` enables project imports but does not install third-party packages or change the Python interpreter. For standalone runs from a repository checkout, use `uv run --project <repository-root> python <path-to-script>` or activate that checkout's virtual environment. Do not hard-code `.venv`/`site-packages` paths. See [CONTRIBUTING.md](https://github.com/Egezenn/dota2-minify/blob/main/CONTRIBUTING.md) for the development setup.
+The Minify runner imports the script and calls its `main()` function, so keep hook logic in `main()` (not only under the `__main__` guard). Adding Minify's source directory to `sys.path` enables project imports but does not install third-party packages or change the Python interpreter. For standalone runs from a repository checkout, use `uv run --project <repository-root> python <path-to-script>` or activate that checkout's virtual environment. Do not hard-code `.venv`/`site-packages` paths. See [CONTRIBUTING.md](https://github.com/banan2114/dota2-minify/blob/main/CONTRIBUTING.md) for the development setup.
 
 ### Platform & Version Utilities
 

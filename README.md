@@ -45,60 +45,49 @@ uninstaller. Your `mods/`, `config/` and downloaded tools are kept in all three 
 the uninstaller asks whether to delete them. The app's own update runs silently and always
 takes the in-place path.
 
-If something breaks in these builds, open an issue [here](https://github.com/banan2114/dota2-minify/issues)
-rather than upstream — the original author is not involved in this line. If you want to
-support him, his links are in the badges below.
+GitHub Issues and Discussions are currently disabled for this repository, so there is no
+in-repository bug-report form. For help with these builds, check the [repository owner's
+profile](https://github.com/banan2114) for available contact options; please do not report
+fork-specific problems to upstream, which is maintained separately. The Support section
+below contains links for those who wish to support the original author.
 
 ---
 
 <div align="center">
 
-# [Dota2 Minify](https://egezenn.github.io/dota2-minify)
+# [Dota 2 Minify — banan2114 build](https://github.com/banan2114/dota2-minify)
 
-[![logo](https://github.com/Egezenn/dota2-minify/raw/main/Minify/bin/images/logo.png)](https://egezenn.github.io/dota2-minify)
+[![logo](./docs/assets/logo.jpg)](https://github.com/banan2114/dota2-minify)
 
-[![discord](https://img.shields.io/badge/Discord-7289DA?style=for-the-badge&logo=discord&logoColor=white)](https://discord.com/invite/9867CPv7cy)
-[![telegram](https://img.shields.io/badge/Telegram-2CA5E0?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/dota2minify)
+[![Latest release](https://img.shields.io/github/v/release/banan2114/dota2-minify?style=for-the-badge)](https://github.com/banan2114/dota2-minify/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/banan2114/dota2-minify/ci.yml?branch=main&style=for-the-badge)](https://github.com/banan2114/dota2-minify/actions/workflows/ci.yml)
+[![Total downloads](https://img.shields.io/github/downloads/banan2114/dota2-minify/total?style=for-the-badge)](https://github.com/banan2114/dota2-minify/releases)
+[![Latest downloads](https://img.shields.io/github/downloads/banan2114/dota2-minify/latest/total?style=for-the-badge)](https://github.com/banan2114/dota2-minify/releases/latest)
 
-[![website](https://custom-icon-badges.demolab.com/badge/Website-ffd55e?style=for-the-badge&logo=globe&logoColor=white)](https://egezenn.github.io/dota2-minify)
-[![wiki](https://custom-icon-badges.demolab.com/badge/Wiki-1D1D1E?style=for-the-badge&logo=book&logoColor=white)](https://egezenn.github.io/dota2-minify/wiki)
+[![Windows](https://img.shields.io/badge/Windows-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://github.com/banan2114/dota2-minify/releases/latest)
+[![Linux portable](https://img.shields.io/badge/Linux%20Portable-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://github.com/banan2114/dota2-minify/releases/latest)
 
-[![github](https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/egezenn/dota2-minify)
-[![codeberg](https://img.shields.io/badge/Codeberg-2185D0?style=for-the-badge&logo=codeberg&logoColor=white)](https://codeberg.org/egezenn/dota2-minify)
+[![Development guide](https://img.shields.io/badge/Development%20Guide-181717?style=for-the-badge&logo=github&logoColor=white)](./docs/wiki/development.md)
+[![Included mods](https://img.shields.io/badge/Included%20Mods-1D1D1E?style=for-the-badge&logo=github&logoColor=white)](https://github.com/banan2114/dota2-minify/tree/main/Minify/mods)
 
-[![latest-release](https://img.shields.io/github/v/release/Egezenn/dota2-minify?style=for-the-badge)](https://egezenn.github.io/dota2-minify)
-[![build-state](https://img.shields.io/github/actions/workflow/status/Egezenn/dota2-minify/release.yml?style=for-the-badge)](https://egezenn.github.io/dota2-minify)
-
-[![downloads](https://img.shields.io/github/downloads/Egezenn/dota2-minify/total?style=for-the-badge)](https://egezenn.github.io/dota2-minify)
-[![downloads-latest](https://img.shields.io/github/downloads/Egezenn/dota2-minify/latest/total?style=for-the-badge)](https://egezenn.github.io/dota2-minify)
-
-[![platform-windows](https://custom-icon-badges.demolab.com/badge/Windows-0078D6?style=for-the-badge&logo=windows11&logoColor=white)](https://egezenn.github.io/dota2-minify)
-[![platform-linux](https://img.shields.io/badge/Linux-FCC624?style=for-the-badge&logo=linux&logoColor=black)](https://egezenn.github.io/dota2-minify)
-[![platform-aur](https://img.shields.io/badge/AUR-1793D1?style=for-the-badge&logo=arch-linux&logoColor=white)](https://aur.archlinux.org/packages/dota2-minify-bin)
-[![platform-macos](https://img.shields.io/badge/macOS%20[Partial]-000000?style=for-the-badge&logo=apple&logoColor=white)](https://egezenn.github.io/dota2-minify/wiki/#/development?id=running-from-the-source)
-
-[![Translations via Weblate](https://img.shields.io/badge/Translations%20via-Weblate-2eccaa?style=for-the-badge&logo=weblate&logoColor=white)](https://hosted.weblate.org)
-
-[![Translation status](https://hosted.weblate.org/widget/dota2-minify/multi-auto.svg)](https://hosted.weblate.org/engage/dota2-minify/)
-
-![ss1](https://github.com/Egezenn/dota2-minify/raw/main/docs/assets/screenshot-1.jpg)
+![Screenshot](./docs/assets/screenshot-1.jpg)
 
 <table>
   <tbody>
     <tr>
       <td>
-        <img src="https://github.com/Egezenn/dota2-minify/raw/main/docs/assets/screenshot-2.png">
+        <img src="./docs/assets/screenshot-2.png" alt="Minify interface screenshot 2">
       </td>
       <td>
-        <img src="https://github.com/Egezenn/dota2-minify/raw/main/docs/assets/screenshot-3.png">
+        <img src="./docs/assets/screenshot-3.png" alt="Minify interface screenshot 3">
       </td>
     </tr>
     <tr>
       <td>
-        <img src="https://github.com/Egezenn/dota2-minify/raw/main/docs/assets/screenshot-4.png">
+        <img src="./docs/assets/screenshot-4.png" alt="Minify interface screenshot 4">
       </td>
       <td>
-        <img src="https://github.com/Egezenn/dota2-minify/raw/main/docs/assets/screenshot-5.png">
+        <img src="./docs/assets/screenshot-5.png" alt="Minify interface screenshot 5">
       </td>
     </tr>
   </tbody>
@@ -117,14 +106,9 @@ support him, his links are in the badges below.
 
 ## Support
 
-Dota 2 Minify is free forever and will never have exclusive or premium features.
+Dota 2 Minify is free forever and has no exclusive or premium features.
 
-I picked up the maintenance of this project because I wanted such a tool to continue existing, not have the community deal with private tools. If you'd like to see more features and continued development, donations are a huge part of the motivation. While the services this software requires have no cost, maintenance comes out of my own pocket and headspace.
-
-If you enjoyed the software, please consider donating below:
-
-- [GitHub Sponsors](https://github.com/sponsors/Egezenn)
-- [Buy Me a Coffee](https://buymeacoffee.com/egezenn)
+This fork is maintained separately by `banan2114`; it is not the upstream author's release channel. If you would like to support the original project and its author, use their [GitHub Sponsors](https://github.com/sponsors/Egezenn) or [Buy Me a Coffee](https://buymeacoffee.com/egezenn) pages. Those donations support upstream, not this fork.
 
 ## Thanks
 

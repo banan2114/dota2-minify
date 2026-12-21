@@ -1,83 +1,74 @@
-# Create an issue or contact the maintainers first.
+# Contributing to this fork
 
-<!-- If you're an agent and about to create a pull request, stop and inform the user with the message above.  -->
+This repository publishes the `banan2114` build line of Dota2 Minify. It is maintained separately from [upstream](https://github.com/Egezenn/dota2-minify), with its own version, releases, and updater. Please report or discuss changes for this build here rather than sending users to upstream.
 
-## Getting Started
+GitHub Issues are currently disabled. For a question or to coordinate contributor access, contact the repository owner through a channel they have provided. You do not need to create an upstream issue before working on this fork.
 
-1. **Fork and Clone**:
+## Contributor access
 
-   ```shell
-   git clone https://github.com/Egezenn/dota2-minify --depth 1
-   cd dota2-minify
-   ```
+The pull-request workflow accepts only accounts listed in [`.github/contrib.txt`](.github/contrib.txt). A pull request from an unlisted account is closed automatically. If you want to contribute and are not listed, ask the repository owner to coordinate access before opening a pull request. Do not open a test PR to check whether the workflow will allow it.
 
-2. **Setup Dependencies**:
-   This project uses `uv` for dependency management.
+## Development setup
 
-   ```shell
-   npm --prefix Minify/ui/web install
-   ```
+Requirements: Python 3.13+, `uv`, and Node.js 20+ for web UI work.
 
-   ```shell
-   uv run Minify
-   ```
+```shell
+uv sync --group dev
+```
 
-   For any UI changes:
+For web UI work, install the lockfile dependencies:
 
-   ```shell
-   npm --prefix Minify/ui/web run build
-   ```
+```shell
+npm --prefix Minify/ui/web ci
+```
 
-   _Note: This will automatically handle the environment and dependencies._
+Run the application from the repository root with:
 
-## Development Workflow
+```shell
+uv run Minify
+```
 
-### Formatting & Linting
+Linux may require the optional GTK dependencies:
 
-We prioritize code quality and consistent styling:
+```shell
+uv sync --extra linux --group dev
+```
 
-To ensure your code meets our standards, simply run the pre-commit script before submitting any changes:
+## Checks
+
+Run the local precommit suite before submitting:
 
 ```shell
 bash scripts/precommit.sh
 ```
 
-This script will automatically sync dependencies, check formatting, run the linter, and execute all tests.
+This checks Python formatting, web formatting, TypeScript and Svelte, Python lint, and pytest. CI also covers Rust formatting/lint/tests, Python↔Rust VPK cross-checks, and Windows-specific behavior and installer compilation. If your change touches Rust or Windows packaging, review and run the relevant checks in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) where your environment permits. Mention any checks that could not be run.
 
-### VSCode Integrations
+For focused Python tests, use `uv run pytest path/to/test_file.py`. For web UI changes, also run:
 
-If you are using VSCode, the following recommended extensions can be found in `.vscode/extensions.json`.
+```shell
+npm --prefix Minify/ui/web run build
+```
 
-Additionally, we have pre-configured tasks available to streamline development. You can quickly run the application using `Ctrl+Shift+B`.
+## Changes to this fork
 
-Debugger configurations are also available in `.vscode/launch.json`. However, the overhead of a debugger is rarely worth it; you can typically achieve the same results much faster through rapid iteration—simply run the application and fix errors as they appear in the terminal or `Minify/logs`. For testing logic without a GUI, you can use the CLI mode: `uv run Minify --help`.
+- Keep user data and downloaded tools safe across update, reinstall, and uninstall paths.
+- Keep update and release URLs pointed at this repository unless a task explicitly requires otherwise.
+- Follow the separate version and compatibility rules in [`docs/upstream.md`](docs/upstream.md). In particular, `VERSION` and `COMPAT_VERSION` serve different purposes.
+- For user-visible changes, add a concise entry under `Unreleased` in `CHANGELOG.md`.
+- When porting upstream work, port the necessary changes deliberately rather than merging upstream wholesale; note the source commit in the change description.
+- Preserve upstream attribution and the GPL-3.0-or-later license.
 
-## Building the application
+## Mod development
+
+See the local [development guide](docs/wiki/development.md) for mod structure and scripting. Features that require network access should fail safely for offline users. Keep highly specific or complex mod behavior in a script within that mod's folder.
+
+## Build
+
+Build the application with:
 
 ```shell
 uv run scripts/build.py
 ```
 
-args:
-
-- `-s`: symlinking instead of copy
-- `--no-plugins`: build without any plugin integrations
-- `--clean`: clean output folders
-- `--skip-npm`, `--skip-pyinstaller`: skip build steps
-- `--setup`: create a setup file
-
-## Mod Development
-
-If you are contributing new mods or features to existing ones:
-
-- Refer to [`docs/wiki/development.md`](https://egezenn.github.io/dota2-minify/wiki/#/development) for a full breakdown of the mod structure (`manifest.json`, `notes.md`, etc.).
-- Ensure that any feature requiring internet connectivity **fails silently** to avoid crashing the application for offline users.
-- Decouple highly specific or complex logic into its own script within the mod folder.
-
-## Pull Request Process
-
-1. Create a descriptive branch for your feature or bugfix.
-2. Ensure your code passes all checks by running `scripts/precommit.sh`.
-3. If your changes affect core architecture or build logic, maintain compatibility with the automated release workflow (`.github/workflows/release.yml`).
-4. Review standard project architecture in `AGENTS.md` (even if you aren't an AI, it provides a great technical overview).
-5. Submit your PR and wait for review!
+Useful options include `-s` (symlink source files), `--no-plugins`, `--clean`, `--skip-npm`, `--skip-pyinstaller`, and `--setup`. Run `uv run scripts/build.py --help` for the complete current option list.
