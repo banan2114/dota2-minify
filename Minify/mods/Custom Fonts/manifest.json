@@ -4,12 +4,14 @@
     {
       "key": "font_string",
       "text": "Font String",
+      "text_ru": "Название шрифта",
       "default": "Calibri",
       "type": "inputbox"
     },
     {
       "key": "select_font",
       "text": "Select Custom Font File",
+      "text_ru": "Выбрать файл шрифта",
       "type": "button"
     }
   ]

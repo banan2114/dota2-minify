@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { t } from "../i18n";
+  import { localeStore } from "../stores/locale";
 
   export let active: boolean = false;
   export let onSettingChange: ((key: string, value: any) => void) | undefined = undefined;
@@ -9,6 +10,7 @@
     key: string;
     value_key?: string;
     text: string;
+    texts?: Record<string, string>;
     type: string;
     default?: any;
     mod?: string | null;
@@ -151,6 +153,12 @@
   }
 
   $: getSettingLabel = (item: SettingItem): string => {
+    // A mod may ship its own label in `text_ru`; the English `text` is the fallback, and
+    // `&key` is the interface's own dictionary for the settings Minify itself defines.
+    const translated = item.texts?.[$localeStore.lang];
+    if (translated) {
+      return translated;
+    }
     if (item.text) {
       return item.text.startsWith("&") ? $t(item.text) : item.text;
     }

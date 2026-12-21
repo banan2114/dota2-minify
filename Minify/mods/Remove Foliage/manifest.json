@@ -3,6 +3,7 @@
     {
       "key": "remove_stairs",
       "text": "Remove stairs",
+      "text_ru": "Убрать лестницы",
       "type": "checkbox",
       "default": true
     }

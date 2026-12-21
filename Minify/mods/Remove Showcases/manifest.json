@@ -3,18 +3,21 @@
     {
       "key": "remove_player_detail_transition",
       "text": "Remove player detail transition",
+      "text_ru": "Убрать переход к деталям игрока",
       "type": "checkbox",
       "default": true
     },
     {
       "key": "remove_player_mini_showcase",
       "text": "Remove player mini showcase",
+      "text_ru": "Убрать мини-витрину игрока",
       "type": "checkbox",
       "default": true
     },
     {
       "key": "remove_player_showcase",
       "text": "Remove player showcase",
+      "text_ru": "Убрать витрину игрока",
       "type": "checkbox",
       "default": true
     }

@@ -3,6 +3,7 @@
     {
       "key": "fetch_grids",
       "text": "Fetch Latest Remote Grids",
+      "text_ru": "Загрузить свежие сетки героев",
       "type": "button"
     }
   ]

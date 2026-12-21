@@ -5,6 +5,7 @@
     {
       "key": "disable_ping_particles",
       "text": "Disable ping particles",
+      "text_ru": "Отключить частицы пингов",
       "type": "checkbox",
       "default": true
     }

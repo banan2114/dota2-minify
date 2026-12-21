@@ -3,6 +3,7 @@
     {
       "key": "fetch_guides",
       "text": "Fetch Latest Guides",
+      "text_ru": "Загрузить свежие гайды",
       "type": "button"
     }
   ],

@@ -4,17 +4,20 @@
     {
       "key": "select_background",
       "text": "Select Background Video",
+      "text_ru": "Выбрать фоновое видео",
       "type": "button"
     },
     {
       "key": "stretch_width",
       "text": "Stretch video width",
+      "text_ru": "Растянуть видео по ширине",
       "type": "checkbox",
       "default": true
     },
     {
       "key": "stretch_height",
       "text": "Stretch video height",
+      "text_ru": "Растянуть видео по высоте",
       "type": "checkbox",
       "default": true
     }
