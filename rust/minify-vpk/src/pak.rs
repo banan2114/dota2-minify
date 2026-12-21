@@ -302,15 +302,29 @@ impl Pak {
         filter: impl Fn(&str) -> bool,
         force: bool,
     ) -> Result<usize> {
-        let pak = Self::open(path)?;
+        Self::open(path)?.extract_into(target, filter, force)
+    }
+
+    /// Extracts entries of an archive that is already open.
+    ///
+    /// Opening a pak reads its whole index, which for the game's archive is a hundred
+    /// thousand entries; a caller that already holds one - the helper does, to check that
+    /// the entries it was asked for exist - extracts through this instead of opening the
+    /// same file a second time.
+    pub fn extract_into(
+        &self,
+        target: impl AsRef<Path>,
+        filter: impl Fn(&str) -> bool,
+        force: bool,
+    ) -> Result<usize> {
         // Validate the entire tree before creating anything.
-        for entry in &pak.entries {
+        for entry in &self.entries {
             validate_path(&entry.path)?;
         }
         fs::create_dir_all(target.as_ref())?;
         let root = fs::canonicalize(target.as_ref())?;
         let mut count = 0;
-        for entry in pak.entries.iter().filter(|e| filter(&e.path)) {
+        for entry in self.entries.iter().filter(|e| filter(&e.path)) {
             let mut parts = entry.path.split('/').peekable();
             let mut dest = root.clone();
             while let Some(part) = parts.next() {
@@ -356,7 +370,7 @@ impl Pak {
                     .open(&dest)?;
                 (dest.clone(), file)
             };
-            let result = pak.copy_entry(entry, &mut file).and_then(|()| {
+            let result = self.copy_entry(entry, &mut file).and_then(|()| {
                 file.flush()?;
                 Ok(())
             });

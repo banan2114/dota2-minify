@@ -72,26 +72,27 @@ fn extract(path: &str, dir: &str, mut options: &[&str]) -> Result<()> {
             _ => return Err(invalid("invalid extract option")),
         }
     }
-    if !only.is_empty() {
-        let pak = Pak::open(path)?;
-        let available: BTreeSet<_> = pak.entries().map(|e| e.path.as_str()).collect();
-        let missing: Vec<_> = only
-            .difference(&available)
-            .map(|name| json_string(name))
-            .collect();
-        if !missing.is_empty() {
-            return Err(Error::Invalid(format!(
-                "missing entries: {}",
-                missing.join(", ")
-            )));
-        }
+    if only.is_empty() {
+        Pak::extract_all_with_force(path, dir, |_| true, force)?;
+        return Ok(());
     }
-    Pak::extract_all_with_force(
-        path,
-        dir,
-        |name| only.is_empty() || only.contains(name),
-        force,
-    )?;
+
+    // One open does both jobs: the entries it was asked for are checked against the archive,
+    // and the same archive is then extracted from. Opening it twice read the whole index of
+    // the game's pak twice, which was most of what a remap's unpack cost.
+    let pak = Pak::open(path)?;
+    let available: BTreeSet<_> = pak.entries().map(|e| e.path.as_str()).collect();
+    let missing: Vec<_> = only
+        .difference(&available)
+        .map(|name| json_string(name))
+        .collect();
+    if !missing.is_empty() {
+        return Err(Error::Invalid(format!(
+            "missing entries: {}",
+            missing.join(", ")
+        )));
+    }
+    pak.extract_into(dir, |name| only.contains(name), force)?;
     Ok(())
 }
 

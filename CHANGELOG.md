@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Changed
+
+- The native helper opens an archive once when it is asked for selected entries. It used to
+  read the pak's index to check that those entries exist and then open the same file again to
+  extract them, so unpacking a remap's two assets read the game's hundred-thousand-entry index
+  twice - most of what that step cost.
+
 ## [3.3.9] - 2026-12-21
 
 ### Changed
