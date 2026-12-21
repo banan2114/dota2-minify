@@ -6,6 +6,7 @@ import zipfile
 
 import pytest
 
+import requests
 from core import base, config, fs, utils
 
 
@@ -27,7 +28,7 @@ def test_download_file_rejects_truncated_body(tmp_path, monkeypatch):
     target = tmp_path / "Minify-Setup.exe"
     response = _FakeResponse([b"a" * 10], total_size=20)
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
     monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
 
     assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False) is False
@@ -40,7 +41,7 @@ def test_download_file_ignores_size_for_compressed_responses(tmp_path, monkeypat
     # Compressed bodies report the encoded size, which is larger than what is received.
     response = _FakeResponse([b"decoded"], total_size=99, content_encoding="gzip")
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
 
     assert fs.download_file("https://example.invalid/tools.zip", str(target), emit_progress=False) is True
     assert target.read_bytes() == b"decoded"
@@ -50,7 +51,7 @@ def test_download_file_keeps_complete_body(tmp_path, monkeypatch):
     target = tmp_path / "Minify-Setup.exe"
     response = _FakeResponse([b"abcde", b"fghij"], total_size=10)
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
 
     assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False) is True
     assert target.read_bytes() == b"abcdefghij"
@@ -60,7 +61,7 @@ def test_download_file_verifies_the_published_checksum(tmp_path, monkeypatch):
     payload = b"installer-bytes"
     good = hashlib.sha256(payload).hexdigest()
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: _FakeResponse([payload], total_size=len(payload)))
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: _FakeResponse([payload], total_size=len(payload)))
 
     target = tmp_path / "Minify-Setup.exe"
     assert fs.download_file("https://example.invalid/setup.exe", str(target), emit_progress=False, expected_sha256=good)
@@ -208,7 +209,7 @@ def test_failed_download_promotion_preserves_previous_file(tmp_path, monkeypatch
     target.write_bytes(b"old")
     response = _FakeResponse([b"new"], total_size=3)
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
     monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
     monkeypatch.setattr("os.replace", lambda *args: (_ for _ in ()).throw(OSError("locked")))
 
@@ -237,7 +238,7 @@ def test_download_promotion_retries_while_the_target_is_locked(tmp_path, monkeyp
     target.write_bytes(b"old")
     response = _FakeResponse([b"new"], total_size=3)
 
-    monkeypatch.setattr(fs.requests, "get", lambda *args, **kwargs: response)
+    monkeypatch.setattr(requests, "get", lambda *args, **kwargs: response)
     monkeypatch.setattr(fs.time, "sleep", lambda *args: None)
 
     real_replace = os.replace

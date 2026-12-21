@@ -46,7 +46,9 @@ a = Analysis(
     binaries=binaries,
     datas=datas,
     excludes=["plugins"],
-    hiddenimports=["tkinter", "core.plugin_sdk"],
+    # Collected by name: `requests` and `psutil` are imported inside the functions that
+    # need them, and a module the analysis cannot see is not bundled at all.
+    hiddenimports=["tkinter", "core.plugin_sdk", "requests", "psutil"],
 )
 
 pyz = PYZ(a.pure)

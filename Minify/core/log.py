@@ -9,10 +9,6 @@ import traceback
 import zipfile
 
 from core import base, output, timing, utils
-from core.lazy import lazy
-
-# Only the diagnostics care about the process list.
-psutil = lazy("psutil")
 
 
 def write_crashlog(header=None, exc_type=None, exc_value=None, exc_traceback=None, handled=True):
@@ -230,6 +226,8 @@ def _gpu_section() -> list[str]:
 
 
 def _ram_section() -> list[str]:
+    import psutil  # local on purpose: only the diagnostics ask for it
+
     lines = ["=== RAM ==="]
     try:
         lines.append(f"total: {_human_bytes(psutil.virtual_memory().total)}")

@@ -12,10 +12,6 @@ import zipfile
 from typing import Optional
 
 from core import base, log, output, utils
-from core.lazy import lazy
-
-# Only a download needs it, and the interface is up before one happens.
-requests = lazy("requests")
 
 
 def open_thing(path: str, args: str = ""):
@@ -217,6 +213,8 @@ def download_file(
     Retries up to `retries` times on failure.
     Updates the UI progress_tag and emits download progress events if emit_progress is True.
     """
+    import requests  # local on purpose: importing it costs the window nothing until a download
+
     file_name = name or os.path.basename(target_path)
     task_id = task_id or target_path
 

@@ -223,28 +223,42 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
 
             fs.create_dirs(os.path.dirname(out_source))
 
-            source_content = decompile_cache.read_source(key)
-            if source_content is None:
-                temp_c = os.path.join(base.build_dir, clean_path)
-                fs.create_dirs(os.path.dirname(temp_c))
-                with open(temp_c, "wb") as f:
-                    f.write(data)
+            # A decompiled asset is not one file. A model arrives with the .dmx meshes and
+            # animations it names, and the resource compiler reads them next to the model:
+            # keeping only the model's text restored a build without them on every warm run,
+            # and the compile failed with "DMX file does not exist". The cache keeps the
+            # whole folder Source2Viewer filled and puts all of it back.
+            if not decompile_cache.read_tree(key, base.build_dir):
+                staging = os.path.join(SCRATCH_DIR, "decompile", key)
+                fs.remove_path(staging)
+                try:
+                    temp_c = os.path.join(staging, clean_path)
+                    fs.create_dirs(os.path.dirname(temp_c))
+                    with open(temp_c, "wb") as f:
+                        f.write(data)
 
-                res = subprocess.run(
-                    [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", out_source],
-                    capture_output=True,
-                    text=True,
-                    creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
-                )
-                fs.remove_path(temp_c)
+                    staged_source = os.path.join(staging, source_rel)
+                    res = subprocess.run(
+                        [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", staged_source],
+                        capture_output=True,
+                        text=True,
+                        creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
+                    )
+                    fs.remove_path(temp_c)
 
-                if res.returncode != 0 or not os.path.exists(out_source):
-                    log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
-                    return
+                    if res.returncode != 0 or not os.path.exists(staged_source):
+                        log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
+                        return
 
-                with utils.open_utf8(out_source) as f:
-                    source_content = f.read()
-                decompile_cache.write_source(key, source_content)
+                    decompile_cache.store_tree(key, staging)
+                    if not decompile_cache.copy_tree(staging, base.build_dir):
+                        log.write_warning(f"Could not stage the decompiled files of '{clean_path}' for {folder}")
+                        return
+                finally:
+                    fs.remove_path(staging)
+
+            with utils.open_utf8(out_source) as f:
+                source_content = f.read()
 
             for src_ref, dst_ref in redirect_map.items():
                 source_content = source_content.replace(src_ref, dst_ref)

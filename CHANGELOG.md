@@ -5,6 +5,25 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.4.1] - 2026-12-21
+
+### Fixed
+
+- 3.4.0 could not start. The frozen build collects modules by reading the code, and
+  `requests` and `psutil` - left out of the interface's start-up by naming them in a string -
+  were not collected at all, so the first check of the process list stopped the application
+  with "module 'psutil' has no attribute 'process_iter'" (and the RAM line of the
+  diagnostics file said "unknown"). Both are imported where they are used again, which the
+  bundler can read, and both are named in the spec's `hiddenimports` so a later rewrite
+  cannot drop them quietly. Starting the interface still costs about 110 ms and 29 MB
+  instead of the 152 ms and 36 MB it took before this work.
+- A second patch of the same game failed to compile. A remapped model is decompiled together
+  with the `.dmx` meshes and animations it names, and the cache kept only the model's text:
+  a warm run put the model back without them and `resourcecompiler` stopped with "DMX file
+  does not exist". The cache keeps the whole folder a decompile fills now, and puts all of it
+  back. Its `CACHE_VERSION` moved to 2, so the entries 3.4.0 wrote are ignored and the first
+  run after this update decompiles again.
+
 ## [3.4.0] - 2026-12-21
 
 ### Changed

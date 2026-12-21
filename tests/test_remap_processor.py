@@ -8,6 +8,7 @@ the decompiles are what go to the pool. Both halves are checked here.
 """
 
 import json
+import os
 
 import pytest
 
@@ -293,3 +294,59 @@ def test_a_decompile_that_failed_is_not_cached(workspace, tmp_path, monkeypatch)
 
     assert warnings and "Failed to decompile" in warnings[0]
     assert not list((tmp_path / "cache" / "decompiled").rglob("*.txt"))
+
+
+def test_a_warm_decompile_puts_back_the_files_that_came_with_the_model(workspace, monkeypatch, tmp_path):
+    """A model arrives with the .dmx meshes it names, and the compile step reads them.
+
+    Keeping only the model's text in the cache left the meshes out of the build on the
+    second run, and the resource compiler stopped with "DMX file does not exist".
+    """
+    _, build = workspace
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        destination = command[command.index("-o") + 1]
+        with open(destination, "w", encoding="utf-8") as handle:
+            handle.write('resource "old/path.vmdl" { ref "old/path.vmdl" }\n')
+        sibling = os.path.join(os.path.dirname(destination), "tree_a_model.dmx")
+        with open(sibling, "w", encoding="utf-8") as handle:
+            handle.write("mesh\n")
+
+        class Result:
+            returncode = 0
+            stdout = b""
+
+        return Result()
+
+    monkeypatch.setattr(remap_processor.subprocess, "run", fake_run)
+    pak = Pak({"models/tree_a.vmdl_c": b"old/path.vmdl in a compiled model"})
+    rules = {"models/tree_*.vmdl_c": {"old/path.vmdl": "new/path.vmdl"}}
+    remap_file = write_remap(tmp_path, rules)
+
+    remap_processor.process(remap_file, "mod", pak)
+    assert (build / "models" / "tree_a_model.dmx").exists()
+
+    # A fresh build, the same game: the second run must restore the mesh as well.
+    build.rename(tmp_path / "build-first-run")
+    build.mkdir()
+    remap_processor.process(remap_file, "mod", pak)
+
+    assert len(calls) == 1
+    assert (build / "models" / "tree_a_model.dmx").read_text(encoding="utf-8") == "mesh\n"
+    assert "new/path.vmdl" in (build / "models" / "tree_a.vmdl").read_text(encoding="utf-8")
+
+
+def test_the_decompiled_folder_is_not_kept_in_the_build(workspace, decompiled, tmp_path):
+    """What the cache keeps is the decompile's own folder, not a copy inside the build."""
+    _, build = workspace
+
+    remap_processor.process(
+        write_remap(tmp_path, {"models/tree_*.vmdl_c": {"old/path.vmdl": "new/path.vmdl"}}),
+        "mod",
+        Pak({"models/tree_a.vmdl_c": b"old/path.vmdl"}),
+    )
+
+    assert not (build / "decompile").exists()
+    assert list(build.rglob("*.vmdl")) == [build / "models" / "tree_a.vmdl"]

@@ -2,7 +2,8 @@
 
 Decompiling is the slowest thing a patch run asks of an external tool - a second or two per
 compiled asset - and what comes out depends only on the bytes it was given and on the
-decompiler itself. A game that has not updated, and a mods folder that has not changed, hand
+decompiler itself. A decompile is kept as the folder it filled, not as one file: a model
+comes with the .dmx meshes and animations it names, and the compiler reads them next to it. A game that has not updated, and a mods folder that has not changed, hand
 the next run exactly the same inputs, so the sources are kept in `cache/decompiled` and
 reused: a remap that cost a second costs nothing of its own, and the files a run decompiles
 out of the game's paks do not have to be decompiled again either.
@@ -19,7 +20,7 @@ import time
 from core import base, constants, fs, utils
 
 # Bump when the layout or the meaning of a key changes; old entries are then simply missed.
-CACHE_VERSION = "1"
+CACHE_VERSION = "2"
 CACHE_DAYS = 30
 MANIFEST = "manifest.txt"
 
@@ -48,28 +49,6 @@ def key(*parts) -> str:
 
 def _entry(kind: str, cache_key: str) -> str:
     return os.path.join(cache_dir(), kind, cache_key[:2], cache_key[2:])
-
-
-def read_source(cache_key: str):
-    """The decompiled source of one asset, or None when it has not been seen before."""
-    try:
-        with utils.open_utf8(os.path.join(_entry("source", cache_key), "source.txt")) as file:
-            return file.read()
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def write_source(cache_key: str, source: str) -> None:
-    folder = _entry("source", cache_key)
-    try:
-        fs.create_dirs(folder)
-        path = os.path.join(folder, "source.txt")
-        with utils.open_utf8(path, "w") as file:
-            file.write(source)
-        os.utime(path, None)
-    except OSError:
-        # A cache that cannot be written costs the next run a decompile, nothing more.
-        return
 
 
 def copy_tree(source: str, target: str) -> bool:
