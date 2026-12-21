@@ -914,14 +914,14 @@ impl PakBuilder {
                             old.flush()?;
                         }
                         let name = chunk_path(path, record.archive)?;
-                        let file = OpenOptions::new().write(true).create_new(true).open(&name)?;
+                        let file = OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(&name)?;
                         created.push(name);
                         chunk = Some((record.archive, BufWriter::new(file)));
                     }
-                    let writer = &mut chunk
-                        .as_mut()
-                        .ok_or_else(|| invalid("missing chunk"))?
-                        .1;
+                    let writer = &mut chunk.as_mut().ok_or_else(|| invalid("missing chunk"))?.1;
                     let mut reader = record.source.reader()?;
                     let mut crc = Crc::new();
                     let mut blocks = BlockWriter {
@@ -1011,7 +1011,6 @@ impl PakBuilder {
     }
 
 }
-
 
 /// One entry as it will lie in the archive: where its bytes go, and how large they are.
 struct Planned<'a> {
