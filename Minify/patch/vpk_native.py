@@ -108,3 +108,40 @@ def pack(source_dir, output_vpk_dir_path, chunk_size, blanks=None):
         return False
     timing.record(PACK_TIMING, time.perf_counter() - started, parent=PACK_PARENT)
     return True
+
+
+def list_paths(pak_path):
+    """Every entry name of an archive, or None to let the Python parser do it.
+
+    The helper reads an index far faster than `vpk` does: the game's hundred thousand
+    entries take about a second in Python and a fraction of that here, which is what a
+    rebuilt file list costs.
+    """
+    if not pak_path:
+        return None
+    binary = binary_path()
+    if binary is None:
+        return None
+    try:
+        result = subprocess.run(
+            [binary, "list", str(pak_path)],
+            capture_output=True,
+            check=False,
+            timeout=HELPER_TIMEOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        log.write_warning(f"minify-vpk could not list an archive ({error}), using the Python VPK code instead")
+        return None
+    if result.returncode != 0:
+        reason = (result.stderr or b"").decode("utf-8", "replace").strip() or f"exit code {result.returncode}"
+        log.write_warning(f"minify-vpk refused to list an archive ({reason}), using the Python VPK code instead")
+        return None
+
+    paths = []
+    for line in result.stdout.decode("utf-8", "replace").splitlines():
+        # Each line is `path size crc32`, and a path may contain spaces.
+        name = line.rsplit(" ", 2)[0].strip()
+        if name:
+            paths.append(name)
+    return paths or None

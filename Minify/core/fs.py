@@ -11,9 +11,11 @@ import time
 import zipfile
 from typing import Optional
 
-import requests
-
 from core import base, log, output, utils
+from core.lazy import lazy
+
+# Only a download needs it, and the interface is up before one happens.
+requests = lazy("requests")
 
 
 def open_thing(path: str, args: str = ""):
