@@ -43,8 +43,12 @@ def workspace(tmp_path, monkeypatch):
     output.mkdir()
     build = tmp_path / "build"
     build.mkdir()
+    cache = tmp_path / "cache"
+    cache.mkdir()
     monkeypatch.setattr(constants, "minify_dota_compile_output_path", str(output))
     monkeypatch.setattr(base, "build_dir", str(build))
+    # Decompiled sources are kept between runs; each test gets its own cache.
+    monkeypatch.setattr(base, "cache_dir", str(cache))
     monkeypatch.setattr(conditions, "workshop_installed", True)
     monkeypatch.setattr(base, "is_win", False)
     return output, build
@@ -185,7 +189,9 @@ def unpacked(monkeypatch):
             local = os.path.join(target_dir, *path.split("/"))
             os.makedirs(os.path.dirname(local), exist_ok=True)
             with open(local, "wb") as handle:
-                handle.write(b'resource "old/path.vmdl" { ref "old/path.vmdl" }')
+                # Different bytes per entry, like the real assets: the decompile cache is
+                # keyed by what the asset holds.
+                handle.write(f'resource "{path}" {{ ref "old/path.vmdl" }}'.encode())
         return True
 
     monkeypatch.setattr(remap_processor.vpk_native, "extract", fake_extract)
@@ -238,3 +244,52 @@ def test_an_asset_a_mod_already_staged_is_not_unpacked(workspace, decompiled, un
 
     assert unpacked == [["models/b.vmdl_c"]]
     assert len(decompiled) == 2
+
+
+def test_a_decompiled_asset_is_not_decompiled_again(workspace, decompiled, tmp_path):
+    """Source2Viewer takes a second or two per file; its output only depends on the bytes."""
+    pak = Pak({"models/tree_a.vmdl_c": b"old/path.vmdl inside a compiled model"})
+    rules = {"models/tree_*.vmdl_c": {"old/path.vmdl": "new/path.vmdl"}}
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+    first = len(decompiled)
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+
+    assert first == 1
+    assert len(decompiled) == 1
+    _, build = workspace
+    assert "new/path.vmdl" in (build / "models" / "tree_a.vmdl").read_text(encoding="utf-8")
+
+
+def test_a_changed_asset_is_decompiled_again(workspace, decompiled, tmp_path):
+    rules = {"models/tree_*.vmdl_c": {"old/path.vmdl": "new/path.vmdl"}}
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", Pak({"models/tree_a.vmdl_c": b"old/path.vmdl v1"}))
+    remap_processor.process(write_remap(tmp_path, rules), "mod", Pak({"models/tree_a.vmdl_c": b"old/path.vmdl v2"}))
+
+    assert len(decompiled) == 2
+
+
+def test_a_decompile_that_failed_is_not_cached(workspace, tmp_path, monkeypatch):
+    warnings = []
+    monkeypatch.setattr(remap_processor.log, "write_warning", warnings.append)
+
+    def failing_run(command, **kwargs):
+        destination = command[command.index("-o") + 1]
+        with open(destination, "w", encoding="utf-8") as handle:
+            handle.write("partial\n")
+
+        class Result:
+            returncode = 1
+            stdout = b"no such resource"
+
+        return Result()
+
+    monkeypatch.setattr(remap_processor.subprocess, "run", failing_run)
+    pak = Pak({"models/tree_a.vmdl_c": b"old/path.vmdl in a model"})
+    rules = {"models/tree_*.vmdl_c": {"old/path.vmdl": "new/path.vmdl"}}
+
+    remap_processor.process(write_remap(tmp_path, rules), "mod", pak)
+
+    assert warnings and "Failed to decompile" in warnings[0]
+    assert not list((tmp_path / "cache" / "decompiled").rglob("*.txt"))

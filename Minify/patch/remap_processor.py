@@ -10,7 +10,7 @@ except ImportError:
 
 import conditions
 from core import base, constants, fs, log, output, parallel, timing, utils
-from patch import manifest_utils, vpk_native
+from patch import decompile_cache, manifest_utils, vpk_native
 
 # Where the helper unpacks the assets a remap targets before they are read. One patch at a
 # time owns it: it is emptied when a remap starts and when the last one is done with it.
@@ -77,6 +77,7 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
     references in their decompiled source."""
     if not os.path.exists(remap_file):
         return
+    decompile_cache.prune()
     try:
         _apply(remap_file, dota_pak_contents, folder, mod_cfg, mod_settings)
     finally:
@@ -172,6 +173,8 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
             unpacked = _unpack_targets(dota_pak_contents, from_pak)
     from_pak_set = set(from_pak)
 
+    stamp = decompile_cache.decompiler_stamp()
+
     for redirect_map, clean_paths in plans:
         # A set too large for one command line is unpacked rule by rule, the way it was
         # always done, so the helper is never asked for more than it can carry.
@@ -216,27 +219,32 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
         def remap_file_contents(clean_path, data):
             source_rel = clean_path.removesuffix("_c")
             out_source = os.path.join(base.build_dir, source_rel)
+            key = decompile_cache.key(clean_path, data, stamp)
+
             fs.create_dirs(os.path.dirname(out_source))
 
-            temp_c = os.path.join(base.build_dir, clean_path)
-            fs.create_dirs(os.path.dirname(temp_c))
-            with open(temp_c, "wb") as f:
-                f.write(data)
+            source_content = decompile_cache.read_source(key)
+            if source_content is None:
+                temp_c = os.path.join(base.build_dir, clean_path)
+                fs.create_dirs(os.path.dirname(temp_c))
+                with open(temp_c, "wb") as f:
+                    f.write(data)
 
-            res = subprocess.run(
-                [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", out_source],
-                capture_output=True,
-                text=True,
-                creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
-            )
-            fs.remove_path(temp_c)
+                res = subprocess.run(
+                    [constants.s2v_exec_path, "-i", temp_c, "-d", "-o", out_source],
+                    capture_output=True,
+                    text=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
+                )
+                fs.remove_path(temp_c)
 
-            if res.returncode != 0 or not os.path.exists(out_source):
-                log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
-                return
+                if res.returncode != 0 or not os.path.exists(out_source):
+                    log.write_warning(f"Failed to decompile '{clean_path}' for {folder}")
+                    return
 
-            with utils.open_utf8(out_source) as f:
-                source_content = f.read()
+                with utils.open_utf8(out_source) as f:
+                    source_content = f.read()
+                decompile_cache.write_source(key, source_content)
 
             for src_ref, dst_ref in redirect_map.items():
                 source_content = source_content.replace(src_ref, dst_ref)
