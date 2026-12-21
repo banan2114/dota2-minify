@@ -104,7 +104,7 @@ jobs:
         # Same reason as the formatting check below: the job log is only readable from the
         # runner, so the lint lines are repeated as annotations the API hands back.
         run: |
-          if cargo clippy --all-targets -- -D warnings > clippy.log 2>&1; then
+          if CARGO_TERM_COLOR=never cargo clippy --all-targets -- -D warnings > clippy.log 2>&1; then
             exit 0
           fi
           echo "::error title=clippy::logbytes=$(wc -c < clippy.log 2>/dev/null || echo none) :: $(tail -40 clippy.log 2>/dev/null | tr '\n' ' ' | cut -c1-2900)"

@@ -51,12 +51,6 @@ fn invalid(message: impl Into<String>) -> Error {
     Error::Invalid(message.into())
 }
 
-fn u16le(r: &mut impl Read) -> Result<u16> {
-    let mut b = [0; 2];
-    r.read_exact(&mut b)?;
-    Ok(u16::from_le_bytes(b))
-}
-
 fn u32le(r: &mut impl Read) -> Result<u32> {
     let mut b = [0; 4];
     r.read_exact(&mut b)?;
