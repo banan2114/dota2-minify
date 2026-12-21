@@ -133,15 +133,17 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         blank_file_extensions = helper.get_blank_file_extensions()  # list of extensions in bin/blank-files
 
+        # Trimmed: the file may or may not end with a newline, and that must not make an
+        # unchanged game look like an updated one.
         current_dota_version = ""
         if os.path.exists(constants.dota_steam_inf_path):
             with utils.open_utf8(constants.dota_steam_inf_path) as f:
-                current_dota_version = f.read()
+                current_dota_version = f.read().strip()
 
         cached_dota_version = ""
         if os.path.exists(base.dota_steam_inf_cache):
             with utils.open_utf8(base.dota_steam_inf_cache) as f:
-                cached_dota_version = f.read()
+                cached_dota_version = f.read().strip()
 
         # The cache is written where the data it guards gets refreshed: a cancelled or
         # crashed run must not leave a version stamp that hides stale contents next time.
