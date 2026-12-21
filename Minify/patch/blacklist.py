@@ -1,6 +1,6 @@
 import os
 
-from core import base, constants, fs, log, parallel, utils
+from core import base, constants, fs, log, parallel, timing, utils
 from patch import manifest_utils, pak_cache
 
 # Blanking is idempotent, and it is the most repeated work of a patch run: a directory rule
@@ -19,60 +19,63 @@ def reset() -> None:
 
 
 def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_settings=None):
-    with utils.open_utf8(blacklist_txt) as file:
-        raw_lines = file.readlines()
+    with timing.phase("blacklist rules"):
+        with utils.open_utf8(blacklist_txt) as file:
+            raw_lines = file.readlines()
 
-    settings = manifest_utils.get_effective_settings(mod_cfg, mod_settings)
-    lines = manifest_utils.process_blacklist_lines(raw_lines, settings)
+        settings = manifest_utils.get_effective_settings(mod_cfg, mod_settings)
+        lines = manifest_utils.process_blacklist_lines(raw_lines, settings)
 
-    blacklist_data = []
-    blacklist_data_exclusions = set()
-    blank_exts = tuple(blank_file_extensions)
+        blacklist_data = []
+        blacklist_data_exclusions = set()
+        blank_exts = tuple(blank_file_extensions)
 
-    for index, line in enumerate(lines):
-        line = line.strip()
+        for index, line in enumerate(lines):
+            line = line.strip()
 
-        if not line or line.startswith("#"):
-            continue
+            if not line or line.startswith("#"):
+                continue
 
-        elif line.startswith((">>", "**")):
-            blacklist_data.extend(process_dir(index, line, folder))
+            elif line.startswith((">>", "**")):
+                blacklist_data.extend(process_dir(index, line, folder))
 
-        elif line.startswith("*-"):
-            blacklist_data_exclusions.update(process_dir(index, line, folder))
+            elif line.startswith("*-"):
+                blacklist_data_exclusions.update(process_dir(index, line, folder))
 
-        elif line.startswith("--"):
-            blacklist_data_exclusions.add(line[2:])
+            elif line.startswith("--"):
+                blacklist_data_exclusions.add(line[2:])
 
-        else:
-            if line.endswith(blank_exts):
-                blacklist_data.append(line)
             else:
-                log.write_warning(
-                    f"[Invalid Extension] '{line}' in 'mods/{folder}/blacklist.txt' [line: {index + 1}] does not end in one of the valid extensions -> {blank_file_extensions}"
-                )
+                if line.endswith(blank_exts):
+                    blacklist_data.append(line)
+                else:
+                    log.write_warning(
+                        f"[Invalid Extension] '{line}' in 'mods/{folder}/blacklist.txt' [line: {index + 1}] does not end in one of the valid extensions -> {blank_file_extensions}"
+                    )
 
-    blacklist_data = [item for item in blacklist_data if item not in blacklist_data_exclusions]
+        blacklist_data = [item for item in blacklist_data if item not in blacklist_data_exclusions]
 
-    pending = []
-    for line in blacklist_data:
-        line = line.strip()
-        if not line or line in _blanked:
-            continue
-        _blanked.add(line)
-        pending.append(line)
+    with timing.phase("blacklist deduplicate"):
+        pending = []
+        for line in blacklist_data:
+            line = line.strip()
+            if not line or line in _blanked:
+                continue
+            _blanked.add(line)
+            pending.append(line)
 
-    blank_bytes: dict[str, bytes] = {}
-    missing: dict[str, str] = {}
-    for line in pending:
-        extension = os.path.splitext(line)[1]
-        if extension in blank_bytes or extension in missing:
-            continue
-        try:
-            with open(os.path.join(base.blank_files_dir, f"blank{extension}"), "rb") as source:
-                blank_bytes[extension] = source.read()
-        except OSError:
-            missing[extension] = line
+    with timing.phase("blacklist blank data"):
+        blank_bytes: dict[str, bytes] = {}
+        missing: dict[str, str] = {}
+        for line in pending:
+            extension = os.path.splitext(line)[1]
+            if extension in blank_bytes or extension in missing:
+                continue
+            try:
+                with open(os.path.join(base.blank_files_dir, f"blank{extension}"), "rb") as source:
+                    blank_bytes[extension] = source.read()
+            except OSError:
+                missing[extension] = line
 
     # One warning per extension, not one per file: a directory rule over a folder with an
     # extension we ship no blank for would otherwise write the same line thousands of times.
@@ -93,7 +96,8 @@ def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_sett
         with open(os.path.join(constants.minify_dota_compile_output_path, path + extension), "wb") as target:
             target.write(blank_bytes[extension])
 
-    parallel.run_parallel(copy_blank_file, copyable, "Blank file")
+    with timing.phase("blacklist file writes"):
+        parallel.run_parallel(copy_blank_file, copyable, "Blank file")
 
 
 def process_dir(index, line, folder):

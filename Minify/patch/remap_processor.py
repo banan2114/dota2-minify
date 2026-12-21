@@ -8,7 +8,7 @@ import os
 import subprocess
 
 import conditions
-from core import base, constants, fs, log, output, parallel, utils
+from core import base, constants, fs, log, output, parallel, timing, utils
 from patch import manifest_utils
 
 
@@ -66,13 +66,14 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
         if not redirect_map:
             continue
 
-        target_paths = []
-        if any(c in target_pattern for c in ("*", "?", "[")):
-            for filepath in dota_pak_contents:
-                if fnmatch.fnmatch(filepath, target_pattern):
-                    target_paths.append(filepath)
-        else:
-            target_paths.append(target_pattern)
+        with timing.phase("remap target matching"):
+            target_paths = []
+            if any(c in target_pattern for c in ("*", "?", "[")):
+                for filepath in dota_pak_contents:
+                    if fnmatch.fnmatch(filepath, target_pattern):
+                        target_paths.append(filepath)
+            else:
+                target_paths.append(target_pattern)
 
         if not target_paths:
             log.write_warning(f"No assets found matching '{target_pattern}' in remap.json for {folder}")
@@ -84,28 +85,30 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
         # only part worth handing to a pool, and a mod with a broad pattern can need a
         # dozen of them back to back.
         jobs: list[tuple[str, bytes]] = []
-        for path in target_paths:
-            clean_path = path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
+        encoded_sources = tuple(src.encode("utf-8") for src in redirect_map)
+        with timing.phase("remap asset reads"):
+            for path in target_paths:
+                clean_path = path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
 
-            try:
-                dest_file = os.path.join(constants.minify_dota_compile_output_path, clean_path)
-                if os.path.exists(dest_file):
-                    with open(dest_file, "rb") as f:
-                        data = f.read()
-                else:
-                    pakfile = dota_pak_contents.get_file(clean_path)
-                    if not pakfile:
-                        log.write_warning(f"Target asset '{clean_path}' not found in game VPK for {folder}")
+                try:
+                    dest_file = os.path.join(constants.minify_dota_compile_output_path, clean_path)
+                    if os.path.exists(dest_file):
+                        with open(dest_file, "rb") as f:
+                            data = f.read()
+                    else:
+                        pakfile = dota_pak_contents.get_file(clean_path)
+                        if not pakfile:
+                            log.write_warning(f"Target asset '{clean_path}' not found in game VPK for {folder}")
+                            continue
+                        data = pakfile.read()
+
+                    # Quick pre-check: only process if at least one redirect target is present
+                    if not any(src in data for src in encoded_sources):
                         continue
-                    data = pakfile.read()
 
-                # Quick pre-check: only process if at least one redirect target is present
-                if not any(src.encode("utf-8") in data for src in redirect_map.keys()):
-                    continue
-
-                jobs.append((clean_path, data))
-            except Exception as e:
-                log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
+                    jobs.append((clean_path, data))
+                except Exception as e:
+                    log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
 
         def remap_one(job):
             clean_path, data = job
@@ -149,5 +152,7 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
 
         decompiles = [(path, data) for path, data in jobs if path.endswith("_c") and conditions.workshop_installed]
         if decompiles:
-            # Four at a time: these are whole programs, and the ones here are short-lived.
-            parallel.run_parallel(remap_one, decompiles, "Remap decompile", workers=4)
+            # Keep the pool at four until a real run shows that more subprocesses help:
+            # Source2Viewer jobs can compete for CPU and filesystem bandwidth.
+            with timing.phase("remap decompile"):
+                parallel.run_parallel(remap_one, decompiles, "Remap decompile", workers=4)

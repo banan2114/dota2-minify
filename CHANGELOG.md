@@ -23,6 +23,18 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 - Trim the README to this fork's information and required source/license credit; remove the
   unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
 
+## [3.3.4] - 2026-12-21
+
+### Added
+
+- Add detailed timing breakdowns within blacklist and remap processing so patch runs can
+  identify whether rule handling, file writes, asset reads, or Source2Viewer decompilation
+  is the remaining bottleneck.
+
+### Changed
+
+- Reuse pre-encoded remap source references while checking target assets.
+
 ## [3.3.3] - 2026-12-21
 
 ### Changed
