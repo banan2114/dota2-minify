@@ -8,7 +8,7 @@ import time
 import traceback
 import zipfile
 
-from core import base, output, utils
+from core import base, output, timing, utils
 from core.lazy import lazy
 
 # Only the diagnostics care about the process list.
@@ -125,6 +125,19 @@ def _cpu_section() -> list[str]:
 
 
 def _gpu_entries_windows() -> list[tuple[str, str, str]]:
+    """GPU entries for the diagnostics file.
+
+    The registry is asked first: it answers in milliseconds, while the WMI query below it
+    takes seconds and runs on the one path where the person is already waiting for a
+    failure - a crashlog written after a failed compile.
+    """
+    entries = _gpu_entries_windows_registry()
+    if entries:
+        return entries
+    return _gpu_entries_windows_wmi()
+
+
+def _gpu_entries_windows_wmi() -> list[tuple[str, str, str]]:
     entries = []
     try:
         script = (
@@ -244,11 +257,17 @@ def build_diagnostics() -> str:
 
 
 def create_debug_zip():
+    """Writes the zip sent with a bug report.
+
+    Collecting what goes into it (the query of the driver and the system) is a top-level
+    phase of its own: on a failed run it was the unmeasured gap between the last phase and
+    the wall clock, which looked like a patch that lost five seconds somewhere.
+    """
     import ui
 
     from core import fs
 
-    with utils.try_pass():
+    with timing.phase("debug zip"), utils.try_pass():
         timestamp = time.strftime("%Y%m%d-%H%M%S")
         zip_filename = f"minify_debug_{timestamp}.zip"
 

@@ -78,20 +78,32 @@ def pak_stamp(pak_path) -> str:
     return _pak_stamp(pak_path, "")
 
 
-def _read_cached_listing(listing_path, stamp):
-    """The cached list, if it was written for this archive and game version."""
+def _cached_listing(listing_path, stamp):
+    """The cached list and the stamp it was stored under (empty when there is none)."""
     stamp_path = listing_path + GAME_PAK_STAMP_SUFFIX
     try:
         with utils.open_utf8(stamp_path) as file:
-            if file.read().strip() != stamp:
-                return None
+            stored = file.read().strip()
+    except OSError:
+        return None, ""
+    if stored != stamp:
+        return None, stored
+    try:
         with utils.open_utf8(listing_path) as file:
             paths = file.read().split("\n")
     except OSError:
-        return None
+        return None, stored
     if paths and not paths[-1]:
         paths.pop()
-    return paths or None
+    return (paths or None), stored
+
+
+def _list_archive(pak_path) -> list[str]:
+    """Every entry name of an archive, read by the native helper when it is installed."""
+    listed = vpk_native.list_paths(pak_path)
+    if listed:
+        return listed
+    return list(load_index(vpk.open(pak_path)))
 
 
 def open_game_pak(pak_path, listing_path, version="") -> PakIndex:
@@ -99,21 +111,29 @@ def open_game_pak(pak_path, listing_path, version="") -> PakIndex:
 
     An updated game, a moved install or a deleted cache all change the stamp, and the list
     is rebuilt from the archive; otherwise the run reads a text file instead of walking a
-    hundred thousand entries out of the pak.
+    hundred thousand entries out of the pak. A rebuild asks the native helper first, which
+    reads the same index in a fraction of the time, and says which stamp went stale - a
+    cache that is rebuilt on every run is a bug worth seeing in the log.
     """
     stamp = _pak_stamp(pak_path, version)
-    cached = _read_cached_listing(listing_path, stamp)
+    cached, stored = _cached_listing(listing_path, stamp)
     if cached:
         return PakIndex(pak_path, cached)
 
-    pak = load_index(vpk.open(pak_path))
-    paths = list(pak)
-    fs.create_dirs(os.path.dirname(listing_path))
-    with utils.open_utf8(listing_path, "w") as file:
-        file.write("".join(f"{path}\n" for path in paths))
-    with utils.open_utf8(listing_path + GAME_PAK_STAMP_SUFFIX, "w") as file:
-        file.write(stamp)
-    return PakIndex(pak_path, paths, pak)
+    if stored:
+        log.write_warning(
+            f"Rebuilding the game pak's file list: the cached one was written for {stored!r}, "
+            f"the archive now reports {stamp!r}."
+        )
+
+    with timing.phase("game pak index rebuild"):
+        paths = _list_archive(pak_path)
+        fs.create_dirs(os.path.dirname(listing_path))
+        with utils.open_utf8(listing_path, "w") as file:
+            file.write("".join(f"{path}\n" for path in paths))
+        with utils.open_utf8(listing_path + GAME_PAK_STAMP_SUFFIX, "w") as file:
+            file.write(stamp)
+    return PakIndex(pak_path, paths)
 
 
 def usable_blanks(blanks) -> dict[str, str]:

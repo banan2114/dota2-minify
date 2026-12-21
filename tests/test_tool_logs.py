@@ -68,3 +68,24 @@ def test_image_reference_xml_lists_every_image():
 
     assert helper.create_img_ref_xml(["a.png", "b/c.png"]) == expected
     assert helper.create_img_ref_xml([]) == ('<root>\n    <Panel class="AddonLoadingRoot">\n\n    </Panel>\n</root>\n')
+
+
+def test_a_failed_compile_carries_what_the_compiler_said():
+    output = b"Loading resourcecompiler...\nERROR: failed to load models/props_tree/tree_oak_01.vmdl\n"
+
+    with pytest.raises(RuntimeError) as error:
+        validators.resourcecompiler(1, output)
+
+    assert "exited with code 1" in str(error.value)
+    assert "failed to load models/props_tree/tree_oak_01.vmdl" in str(error.value)
+
+
+def test_a_failed_decompile_carries_what_the_decompiler_said():
+    with pytest.raises(RuntimeError) as error:
+        validators.source2viewer(2, b"--- converting\ncould not open pak01_dir.vpk\n")
+
+    assert "could not open pak01_dir.vpk" in str(error.value)
+
+
+def test_a_successful_run_does_not_quote_the_tool():
+    validators.resourcecompiler(0, b"OK: 80 compiled, 0 failed, 0 skipped")

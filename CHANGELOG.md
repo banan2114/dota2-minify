@@ -13,6 +13,21 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
   existed, and only a download and a process check ever use them; they are now imported the
   first time something asks for them. Starting the backend takes about 88 ms instead of
   135 ms and holds about 29 MB instead of 36 MB.
+- A rebuilt file list of the game's pak is asked of the native helper, which reads the same
+  index far faster than the Python parser: that step was 1.4 s whenever the cached list no
+  longer described the install, and it is now a fraction of that. It is also measured apart
+  from reading the cached list, so a listing that is rebuilt on every run shows up instead
+  of looking like a slow disk.
+
+### Fixed
+
+- A failed `resourcecompiler` or Source2Viewer run says what it said. The error used to be
+  "exited with code 1, see the log" - a log the person reading the crashlog does not have -
+  so the last lines of the tool's own output now travel with the message.
+- The diagnostics zip is timed. Collecting it after a failure (it queries the driver and the
+  system) took seconds that the timing report showed as "not measured", which read like a
+  patch that had lost time somewhere. The GPU query also asks the registry before WMI now,
+  which answers in milliseconds instead of starting PowerShell.
 
 ## [3.3.10] - 2026-12-21
 

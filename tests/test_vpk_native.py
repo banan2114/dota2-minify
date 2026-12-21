@@ -5,6 +5,7 @@ does. Everything that does not need the binary runs everywhere.
 """
 
 import os
+from unittest.mock import MagicMock
 from unittest.mock import patch as mock_patch
 
 import pytest
@@ -231,3 +232,38 @@ def test_helper_dumps_a_whole_archive(tmp_path):
     assert (target / "a.txt").read_bytes() == b"local"
     assert vpk_native.extract(str(pak), str(target), [], force=True) is True
     assert (target / "a.txt").read_bytes() == b"hello minify\n"
+
+
+def test_list_paths_needs_a_binary(monkeypatch):
+    monkeypatch.delenv("MINIFY_VPK_BIN", raising=False)
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: None)
+    assert vpk_native.list_paths("pak.vpk") is None
+
+
+def test_list_paths_reads_every_name_out_of_the_helper_s_columns(monkeypatch):
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: __file__)
+    output = b"a/b.vtex_c 100 0a1b2c3d\nwith space/c.vmdl_c 20 deadbeef\n"
+    with mock_patch("patch.vpk_native.subprocess.run") as run:
+        run.return_value = MagicMock(returncode=0, stdout=output, stderr=b"")
+
+        assert vpk_native.list_paths("pak.vpk") == ["a/b.vtex_c", "with space/c.vmdl_c"]
+    assert run.call_args.args[0][1:] == ["list", "pak.vpk"]
+
+
+def test_a_refused_list_falls_back_without_raising(monkeypatch):
+    monkeypatch.setattr(vpk_native, "binary_path", lambda: __file__)
+    with (
+        mock_patch("patch.vpk_native.subprocess.run") as run,
+        mock_patch("patch.vpk_native.log.write_warning") as warning,
+    ):
+        run.return_value = MagicMock(returncode=1, stdout=b"", stderr=b"not a pak")
+
+        assert vpk_native.list_paths(__file__) is None
+    assert "not a pak" in warning.call_args.args[0]
+
+
+@needs_binary
+def test_helper_lists_the_entries_of_an_archive(tmp_path):
+    pak = _package(tmp_path)
+
+    assert sorted(vpk_native.list_paths(str(pak))) == ["a.txt", "sub/b.bin"]
