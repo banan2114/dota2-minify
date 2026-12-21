@@ -5,6 +5,24 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Fixed
+
+- The website no longer sends visitors to the repository's disabled Issues form; its support
+  link now points to the maintainer profile, and the README explains that no in-repository
+  bug-report form is available.
+- README release/download/CI links now target this fork, and its logo/screenshots load from
+  repository assets; upstream-only service and package badges were removed. The development
+  guide now clones this repository and links to fork-specific setup guidance.
+
+### Changed
+
+- Replace inherited upstream contribution instructions with fork-specific setup, verification,
+  and contributor-access guidance. `AGENTS.md` now contains agent workflow guidance separately.
+- Trim the README to this fork's information and required source/license credit; remove the
+  unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
+
 ## [3.3.3] - 2026-12-21
 
 ### Changed

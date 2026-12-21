@@ -138,7 +138,7 @@ An image is rendered at the top if one of `preview.jpg`, `preview.jpeg`, `previe
 ### `blacklist.txt`
 
 This file is a list of path to files used to override those with blanks.
-Supported file types can be found in [`bin/blank-files`](https://github.com/Egezenn/dota2-minify/tree/main/Minify/bin/blank-files).
+Supported file types can be found in [`bin/blank-files`](https://github.com/banan2114/dota2-minify/tree/main/Minify/bin/blank-files).
 
 A list of all the files (from the game pak) can be found in `cache/gamepakcontents.txt` of your installation.
 
