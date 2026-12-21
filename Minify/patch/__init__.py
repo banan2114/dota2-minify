@@ -33,6 +33,7 @@ from core import (
 
 from patch import (
     blacklist,
+    decompile_cache,
     manifest_utils,
     pak_cache,
     util as patch_utils,
@@ -373,30 +374,53 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             output.add_text("&decompiling_terminal")
             steps.begin("decompile")
 
-            with timing.phase("decompile"), open(base.log_s2v, "wb") as file:
+            jobs = [
+                (pak_path, extracts)
                 for pak_path, extracts in (
                     (constants.dota_core_pak_path, core_extracts),
                     (constants.dota_game_pak_path, dota_extracts),
-                ):
-                    if not extracts:
-                        continue
-                    res = cancel.run(
-                        [
-                            constants.s2v_exec_path,
-                            "--input",
-                            pak_path,
-                            "--vpk_decompile",
-                            "--vpk_filepath",
-                            ",".join(extracts),
-                            "--output",
-                            base.build_dir,
-                        ],
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.STDOUT,
-                        creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
-                    )
-                    file.write(res.stdout)
-                    validators.source2viewer(res.returncode, res.stdout)
+                )
+                if extracts
+            ]
+            # What these decompiles produce depends on the archives and the file lists, so a
+            # game that has not updated hands the next run the same sources: they are kept,
+            # and a warm run skips the decompiler entirely.
+            decompile_key = decompile_cache.key(
+                decompile_cache.decompiler_stamp(),
+                *[f"{vpk_utils.pak_stamp(pak_path)}:{','.join(sorted(extracts))}" for pak_path, extracts in jobs],
+            )
+
+            with timing.phase("decompile"), open(base.log_s2v, "wb") as file:
+                if jobs and not decompile_cache.read_tree(decompile_key, base.build_dir):
+                    decompile_cache.prune()
+                    # The decompiles go into a folder of their own: what they produce is
+                    # exactly what the cache keeps, and it is copied into the build the
+                    # same way a cached one is.
+                    staging = os.path.join(base.cache_dir, "decompile-staging")
+                    fs.remove_path(staging)
+                    fs.create_dirs(staging)
+                    for pak_path, extracts in jobs:
+                        res = cancel.run(
+                            [
+                                constants.s2v_exec_path,
+                                "--input",
+                                pak_path,
+                                "--vpk_decompile",
+                                "--vpk_filepath",
+                                ",".join(extracts),
+                                "--output",
+                                staging,
+                            ],
+                            stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,
+                            creationflags=subprocess.CREATE_NO_WINDOW if base.is_win else 0,
+                        )
+                        file.write(res.stdout)
+                        validators.source2viewer(res.returncode, res.stdout)
+                    if jobs:
+                        decompile_cache.store_tree(decompile_key, staging)
+                        decompile_cache.copy_tree(staging, base.build_dir)
+                    fs.remove_path(staging)
 
             xml_mod_args = [(os.path.join(base.build_dir, path), mods) for path, mods in xml_modifications.items()]
             parallel.run_parallel(lambda args: xml_utils.apply_modifications(*args), xml_mod_args, "XML changes")

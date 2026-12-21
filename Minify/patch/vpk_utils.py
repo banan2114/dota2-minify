@@ -73,6 +73,11 @@ def _pak_stamp(pak_path, version) -> str:
     return f"{size}:{mtime}:{version}"
 
 
+def pak_stamp(pak_path) -> str:
+    """Size and modification time of an archive, as a string that changes when they do."""
+    return _pak_stamp(pak_path, "")
+
+
 def _read_cached_listing(listing_path, stamp):
     """The cached list, if it was written for this archive and game version."""
     stamp_path = listing_path + GAME_PAK_STAMP_SUFFIX

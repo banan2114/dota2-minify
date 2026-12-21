@@ -5,6 +5,18 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Changed
+
+- Source2Viewer's answers are kept between runs. Decompiling a compiled asset costs a second
+  or two, and what comes out depends only on the asset's bytes and on the decompiler, so a
+  remap of game files that have not changed reuses the source an earlier run produced instead
+  of starting Source2Viewer again - `remap decompile` was the largest remaining phase of a
+  patch. The files a run decompiles out of the game's paks are kept the same way, keyed by the
+  archives and the file lists, so a warm run skips that step as well. The cache lives in
+  `cache/decompiled`, is only trusted as a whole, and drops what is a month old.
+
 ## [3.3.8] - 2026-12-21
 
 ### Changed
