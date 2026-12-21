@@ -107,12 +107,7 @@ jobs:
           if cargo clippy --all-targets -- -D warnings > clippy.log 2>&1; then
             exit 0
           fi
-          grep -E "^(warning|error)" clippy.log | head -10 | while IFS= read -r line; do
-            echo "::error title=clippy::${line}"
-          done
-          grep -E "^[[:space:]]*-->" clippy.log | head -10 | while IFS= read -r line; do
-            echo "::error title=clippy-location::${line}"
-          done
+          echo "::error title=clippy::$(grep -A2 -E '^(warning|error)' clippy.log | head -30 | tr '\n' ' ' | cut -c1-3000)"
           exit 1
 
       - name: Run the crate tests
