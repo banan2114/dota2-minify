@@ -1009,7 +1009,6 @@ impl PakBuilder {
         }
         result
     }
-
 }
 
 /// One entry as it will lie in the archive: where its bytes go, and how large they are.
