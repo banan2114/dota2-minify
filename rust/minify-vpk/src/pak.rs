@@ -87,8 +87,14 @@ impl TreeCursor<'_> {
     }
 
     fn take(&mut self, count: usize) -> Result<&[u8]> {
-        let end = self.at.checked_add(count).ok_or_else(|| invalid("truncated tree"))?;
-        let slice = self.bytes.get(self.at..end).ok_or_else(|| invalid("truncated tree"))?;
+        let end = self
+            .at
+            .checked_add(count)
+            .ok_or_else(|| invalid("truncated tree"))?;
+        let slice = self
+            .bytes
+            .get(self.at..end)
+            .ok_or_else(|| invalid("truncated tree"))?;
         self.at = end;
         Ok(slice)
     }
@@ -170,7 +176,10 @@ impl Pak {
         let data_size = data_size.unwrap_or(file_len - data_start);
         let mut buffer = vec![0; tree_size as usize];
         file.read_exact(&mut buffer)?;
-        let mut tree = TreeCursor { bytes: &buffer, at: 0 };
+        let mut tree = TreeCursor {
+            bytes: &buffer,
+            at: 0,
+        };
         let mut entries = Vec::new();
         loop {
             let ext = tree.string()?;
@@ -423,10 +432,12 @@ impl Pak {
                     .open(&dest)?;
                 (dest.clone(), file)
             };
-            let result = self.copy_entry_cached(entry, &mut file, &mut handle).and_then(|()| {
-                file.flush()?;
-                Ok(())
-            });
+            let result = self
+                .copy_entry_cached(entry, &mut file, &mut handle)
+                .and_then(|()| {
+                    file.flush()?;
+                    Ok(())
+                });
             drop(file);
             if let Err(e) = result {
                 let _ = fs::remove_file(&output);
