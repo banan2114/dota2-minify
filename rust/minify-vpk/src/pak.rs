@@ -564,6 +564,63 @@ impl Crc {
     }
 }
 
+/// The checksum and size of every file, read once across the cores a machine has.
+///
+/// The first pass over the files only reads them: the work in it is the checksum, and a
+/// byte-wise table CRC is slow enough on one core to be worth spreading out.
+fn checksums(files: &BTreeMap<String, Source>) -> Result<Vec<(u32, u64)>> {
+    let sources: Vec<&Source> = files.values().collect();
+    let mut sums = vec![(0_u32, 0_u64); sources.len()];
+    let workers = std::thread::available_parallelism()
+        .map(|count| count.get())
+        .unwrap_or(1)
+        .clamp(1, 8)
+        .min(sources.len());
+    if workers < 2 {
+        for (source, slot) in sources.iter().zip(sums.iter_mut()) {
+            *slot = checksum(source)?;
+        }
+        return Ok(sums);
+    }
+    let chunk = sources.len().div_ceil(workers);
+    std::thread::scope(|scope| -> Result<()> {
+        let mut handles = Vec::new();
+        for (sources, sums) in sources.chunks(chunk).zip(sums.chunks_mut(chunk)) {
+            handles.push(scope.spawn(move || -> Result<()> {
+                for (source, slot) in sources.iter().zip(sums.iter_mut()) {
+                    *slot = checksum(source)?;
+                }
+                Ok(())
+            }));
+        }
+        for handle in handles {
+            handle
+                .join()
+                .map_err(|_| invalid("a checksum worker panicked"))??;
+        }
+        Ok(())
+    })?;
+    Ok(sums)
+}
+
+fn checksum(source: &Source) -> Result<(u32, u64)> {
+    let mut reader = source.reader()?;
+    let mut crc = Crc::new();
+    let mut size = 0_u64;
+    let mut buf = [0; BUFFER];
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        size = size
+            .checked_add(n as u64)
+            .ok_or_else(|| invalid("file too large"))?;
+        crc.update(&buf[..n]);
+    }
+    Ok((crc.finish(), size))
+}
+
 fn copy_crc(
     reader: &mut impl Read,
     writer: &mut impl Write,
@@ -716,24 +773,11 @@ impl PakBuilder {
             return Err(invalid("zero chunk size"));
         }
         // Scan once for sizes and checksums, then stream again into the output.
+        let sums = checksums(&self.files)?;
         let mut records = Vec::new();
         let mut index = 0_u16;
         let mut offset = 0_u64;
-        for (name, source) in &self.files {
-            let mut reader = source.reader()?;
-            let mut crc = Crc::new();
-            let mut size = 0_u64;
-            let mut buf = [0; BUFFER];
-            loop {
-                let n = reader.read(&mut buf)?;
-                if n == 0 {
-                    break;
-                }
-                size = size
-                    .checked_add(n as u64)
-                    .ok_or_else(|| invalid("file too large"))?;
-                crc.update(&buf[..n]);
-            }
+        for ((name, source), (crc, size)) in self.files.iter().zip(sums) {
             if size > u64::from(u32::MAX) {
                 return Err(invalid("file too large"));
             }
@@ -754,7 +798,7 @@ impl PakBuilder {
             records.push((
                 name.as_str(),
                 source,
-                crc.finish(),
+                crc,
                 archive,
                 offset as u32,
                 size as u32,
