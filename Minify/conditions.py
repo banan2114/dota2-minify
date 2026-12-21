@@ -5,8 +5,11 @@ import shutil
 import stat
 import webbrowser
 
-import psutil
 from core import base, constants, fs, log, mods_shared, output
+from core.lazy import lazy
+
+# Asking the process list is a check, not startup work.
+psutil = lazy("psutil")
 
 workshop_installed = False
 workshop_required_methods = ["styling.css", "xml.json", "files_uncompiled", "remap.json"]

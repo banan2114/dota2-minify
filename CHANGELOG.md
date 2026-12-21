@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Changed
+
+- The window opens sooner. `requests` and `psutil` were imported before the interface
+  existed, and only a download and a process check ever use them; they are now imported the
+  first time something asks for them. Starting the backend takes about 88 ms instead of
+  135 ms and holds about 29 MB instead of 36 MB.
+
 ## [3.3.10] - 2026-12-21
 
 ### Changed

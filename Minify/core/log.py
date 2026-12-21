@@ -8,9 +8,11 @@ import time
 import traceback
 import zipfile
 
-import psutil
-
 from core import base, output, utils
+from core.lazy import lazy
+
+# Only the diagnostics care about the process list.
+psutil = lazy("psutil")
 
 
 def write_crashlog(header=None, exc_type=None, exc_value=None, exc_traceback=None, handled=True):

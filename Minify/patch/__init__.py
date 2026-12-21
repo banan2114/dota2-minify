@@ -7,7 +7,6 @@ import time
 from typing import Optional
 
 import jsonc
-import psutil
 import vpk
 
 # isort: split
@@ -30,6 +29,10 @@ from core import (
     timing,
     utils,
 )
+from core.lazy import lazy
+
+# Waiting for Steam to close asks the process list; nothing else here does.
+psutil = lazy("psutil")
 
 from patch import (
     blacklist,
