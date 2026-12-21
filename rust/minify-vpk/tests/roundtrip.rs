@@ -425,7 +425,9 @@ fn an_open_pak_extracts_the_entries_it_was_asked_for() {
     // same open archive instead of reading its index a second time.
     let pak = Pak::open(&path).unwrap();
     let target = tmp.0.join("selected");
-    let count = pak.extract_into(&target, |name| name == "nested/b.txt", false).unwrap();
+    let count = pak
+        .extract_into(&target, |name| name == "nested/b.txt", false)
+        .unwrap();
 
     assert_eq!(count, 1);
     assert_eq!(fs::read(target.join("nested/b.txt")).unwrap(), b"b");
@@ -466,5 +468,7 @@ fn cli_extract_only_writes_the_named_entries() {
         .unwrap();
 
     assert_eq!(missing.status.code(), Some(1));
-    assert!(String::from_utf8(missing.stderr).unwrap().contains("missing entries"));
+    assert!(String::from_utf8(missing.stderr)
+        .unwrap()
+        .contains("missing entries"));
 }
