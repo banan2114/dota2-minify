@@ -13,9 +13,10 @@ def listing(tmp_path):
 
 
 @pytest.fixture
-def warnings(monkeypatch):
-    with mock_patch.object(vpk_utils.log, "write_warning") as warning:
-        yield warning
+def said(monkeypatch):
+    """What the run told the terminal, instead of a warning that ends a good patch."""
+    with mock_patch.object(vpk_utils.output, "add_text") as add_text:
+        yield add_text
 
 
 def _no_python_parse(monkeypatch):
@@ -56,7 +57,7 @@ def test_a_helper_that_declines_falls_back_to_the_python_parser(monkeypatch, tmp
     assert list(index) == ["x/y.vtex_c"]
 
 
-def test_a_list_written_for_another_install_says_which_stamp_went_stale(monkeypatch, tmp_path, listing, warnings):
+def test_a_list_written_for_another_install_says_which_stamp_went_stale(monkeypatch, tmp_path, listing, said):
     listing.parent.mkdir(parents=True)
     listing.write_text("old/a.vtex_c\n", encoding="utf-8")
     (tmp_path / "cache" / "gamepakcontents.txt.stamp").write_text("1:2:old-version", encoding="utf-8")
@@ -65,17 +66,35 @@ def test_a_list_written_for_another_install_says_which_stamp_went_stale(monkeypa
     index = vpk_utils.open_game_pak(str(tmp_path / "pak01_dir.vpk"), str(listing), "new-version")
 
     assert list(index) == ["new/a.vtex_c"]
-    message = warnings.call_args.args[0]
+    message = said.call_args.args[0]
     assert "1:2:old-version" in message
     assert "new-version" in message
 
 
-def test_a_list_that_is_merely_missing_is_rebuilt_quietly(monkeypatch, tmp_path, listing, warnings):
+def test_a_list_that_is_merely_missing_is_rebuilt_quietly(monkeypatch, tmp_path, listing, said):
     monkeypatch.setattr(vpk_native, "list_paths", lambda path: ["a/b.vtex_c"])
 
     vpk_utils.open_game_pak(str(tmp_path / "pak01_dir.vpk"), str(listing))
 
-    assert not warnings.called
+    assert not said.called
+
+
+def test_a_version_that_ends_with_a_newline_is_the_same_version(monkeypatch, tmp_path, listing, said):
+    """`steam.inf` may or may not end with a newline; the file list must not care.
+
+    The stamp is written to a text file and read back trimmed, so a version carrying a
+    newline never matched its own stamp: the list, and the pak lookups keyed on it, were
+    rebuilt on every single run.
+    """
+    monkeypatch.setattr(vpk_native, "list_paths", lambda path: ["a/b.vtex_c"])
+    vpk_utils.open_game_pak(str(tmp_path / "pak01_dir.vpk"), str(listing), "ClientVersion=1\nappID=570\n")
+
+    rebooted = mock_patch.object(vpk_native, "list_paths", side_effect=AssertionError("rebuilt again"))
+    with rebooted:
+        index = vpk_utils.open_game_pak(str(tmp_path / "pak01_dir.vpk"), str(listing), "ClientVersion=1\nappID=570")
+
+    assert list(index) == ["a/b.vtex_c"]
+    assert not said.called
 
 
 class _FakePak:

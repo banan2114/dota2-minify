@@ -143,15 +143,16 @@ def run_prelaunch(
 ):
     """Run prelaunch checks and scripts."""
     _apply_paths(config_path, mods_path)
+    # Trimmed on both sides: a trailing newline in one of them must not read as an update.
     current_version = ""
     if os.path.exists(constants.dota_steam_inf_path):
         with utils.open_utf8R(constants.dota_steam_inf_path) as f:
-            current_version = f.read()
+            current_version = f.read().strip()
 
     cached_version = ""
     if os.path.exists(base.dota_steam_inf_cache):
         with utils.open_utf8R(base.dota_steam_inf_cache) as f:
-            cached_version = f.read()
+            cached_version = f.read().strip()
 
     patch_ran = current_version != cached_version or not cached_version
 

@@ -64,13 +64,19 @@ class PakIndex:
 
 
 def _pak_stamp(pak_path, version) -> str:
-    """Identifies the install a cached list belongs to."""
+    """Identifies the install a cached list belongs to.
+
+    The version is `steam.inf`, a text file that may or may not end with a newline, and the
+    stamp is stored in a file and read back trimmed: leaving the newline in the middle of
+    the stamp made a list that described this exact install look like one from another, so
+    the list - and the pak lookups keyed on it - were rebuilt on every run.
+    """
     try:
         stat = os.stat(pak_path)
         size, mtime = stat.st_size, stat.st_mtime_ns
     except OSError:
         size, mtime = 0, 0
-    return f"{size}:{mtime}:{version}"
+    return f"{size}:{mtime}:{str(version).strip()}"
 
 
 def pak_stamp(pak_path) -> str:
@@ -121,8 +127,10 @@ def open_game_pak(pak_path, listing_path, version="") -> PakIndex:
         return PakIndex(pak_path, cached)
 
     if stored:
-        log.write_warning(
-            f"Rebuilding the game pak's file list: the cached one was written for {stored!r}, "
+        # A line of its own rather than a warning: a game that just updated rebuilds this
+        # once, and a warning would end a successful patch with "Minify encountered errors".
+        output.add_text(
+            f"The game pak's file list is rebuilt: the cached one was written for {stored!r}, "
             f"the archive now reports {stamp!r}."
         )
 

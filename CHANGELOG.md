@@ -5,6 +5,21 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.4.2] - 2026-12-21
+
+### Fixed
+
+- A warm run no longer rebuilds the game pak's file list, and no longer repeats every
+  blacklist search. `steam.inf` may or may not end with a newline, and the stamp that says
+  which install a cached list belongs to kept that newline inside the stamp while the file it
+  was stored in was read back trimmed - so a list written for this exact install looked like
+  one from another, and both `cache/gamepakcontents.txt` and the `cache/pak_lookups.json`
+  keyed on it were rebuilt on every run (1.4 s and 0.9 s of a warm patch). The version is
+  trimmed where it is read and in the stamp, and the cached `steam.inf` comparison uses the
+  same trimmed text.
+- The rebuild notice is a line of its own rather than a warning: a warning ends an otherwise
+  successful patch with "Minify encountered errors".
+
 ## [3.4.1] - 2026-12-21
 
 ### Fixed
