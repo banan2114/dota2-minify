@@ -107,7 +107,7 @@ jobs:
           if cargo clippy --all-targets -- -D warnings > clippy.log 2>&1; then
             exit 0
           fi
-          echo "::error title=clippy::$(grep -A2 -E '^(warning|error)' clippy.log | head -30 | tr '\n' ' ' | cut -c1-3000)"
+          echo "::error title=clippy::logbytes=$(wc -c < clippy.log 2>/dev/null || echo none) :: $(tail -40 clippy.log 2>/dev/null | tr '\n' ' ' | cut -c1-2900)"
           exit 1
 
       - name: Run the crate tests
