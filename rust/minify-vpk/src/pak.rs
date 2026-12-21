@@ -599,6 +599,11 @@ impl PakBuilder {
         self.add(path, Source::Bytes(data.to_vec()))
     }
 
+    /// Whether an entry for `path` is already there.
+    pub fn contains(&self, path: &str) -> bool {
+        self.files.contains_key(path)
+    }
+
     fn add(&mut self, path: &str, source: Source) -> Result<()> {
         validate_path(path)?;
         if self.files.contains_key(path) {

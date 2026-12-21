@@ -18,6 +18,15 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ### Changed
 
+- Patching is noticeably faster. A hidden game file is no longer written to disk as a copy of a
+  blank one, read back by the packer and deleted again: the mods record what they hid and the pak
+  carries those entries, which removes tens of thousands of tiny file writes from every run. The
+  game's pak file list is parsed once instead of once per walk over it, the two files a remap
+  decompiles are decompiled at the same time, a remap's target assets are unpacked by the native
+  helper instead of one socket-sized read at a time in Python, and the self-check reads the built
+  pak once instead of twice. The timing report a run writes to `logs/timings.log` also accounts
+  for the parts it used to leave out (the build folders being deleted, the Steam launch options,
+  the post-patch scripts and the game pak index), so a slow run points at what is slow.
 - Replace inherited upstream contribution instructions with fork-specific setup, verification,
   and contributor-access guidance. `AGENTS.md` now contains agent workflow guidance separately.
 - Trim the README to this fork's information and required source/license credit; remove the

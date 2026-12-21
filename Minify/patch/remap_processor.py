@@ -1,25 +1,76 @@
 import fnmatch
+import os
+import re
+import subprocess
 
 try:
     import jsonc as json
 except ImportError:
     import json
-import os
-import subprocess
 
 import conditions
 from core import base, constants, fs, log, output, parallel, utils
-from patch import manifest_utils
+from patch import manifest_utils, vpk_native
+
+# `fnmatch.fnmatch` normalizes case on Windows; matching the translated pattern does the
+# same job against a pattern compiled once instead of once per pak entry.
+_CASE_INSENSITIVE = os.name == "nt"
+
+# Where the helper unpacks the assets a remap targets before they are read. One patch at a
+# time owns it: it is emptied when a remap starts and when the last one is done with it.
+SCRATCH_DIR = os.path.join(base.cache_dir, "remap-scratch")
+
+
+def _compile_matcher(pattern: str):
+    """A compiled matcher for one pak path pattern."""
+    if _CASE_INSENSITIVE:
+        pattern = pattern.lower()
+    return re.compile(fnmatch.translate(pattern)).match
+
+
+def _match(matcher, filepath: str) -> bool:
+    return matcher(filepath.lower() if _CASE_INSENSITIVE else filepath) is not None
+
+
+def _unpack_targets(dota_pak_contents, paths) -> dict[str, str]:
+    """Unpacks the listed pak entries with the helper: pak path -> file on disk.
+
+    An empty answer means "read them from the pak instead"; the helper refuses a set with
+    an entry it cannot find, and the caller's own reader reports those one by one.
+    """
+    if not paths:
+        return {}
+    pak_path = getattr(dota_pak_contents, "vpk_path", None)
+    if os.path.isdir(SCRATCH_DIR):
+        fs.remove_path(SCRATCH_DIR)
+    if not vpk_native.extract(pak_path, SCRATCH_DIR, paths, timing_parent="mod remap"):
+        return {}
+
+    unpacked = {}
+    for path in paths:
+        local = os.path.join(SCRATCH_DIR, *path.split("/"))
+        if os.path.isfile(local):
+            unpacked[path] = local
+    return unpacked
+
+
+def _drop_scratch() -> None:
+    if os.path.isdir(SCRATCH_DIR):
+        fs.remove_path(SCRATCH_DIR)
 
 
 def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_settings=None) -> None:
-    """
-    Processes remap.json for a mod, matching targeted compiled resources
-    and remapping references in decompiled source files.
-    """
+    """Processes remap.json for a mod: match targeted compiled resources and remap the
+    references in their decompiled source."""
     if not os.path.exists(remap_file):
         return
+    try:
+        _apply(remap_file, dota_pak_contents, folder, mod_cfg, mod_settings)
+    finally:
+        _drop_scratch()
 
+
+def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_settings) -> None:
     try:
         with utils.open_utf8(remap_file) as file:
             rules: dict = json.load(file)
@@ -68,8 +119,9 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
 
         target_paths = []
         if any(c in target_pattern for c in ("*", "?", "[")):
+            matcher = _compile_matcher(target_pattern)
             for filepath in dota_pak_contents:
-                if fnmatch.fnmatch(filepath, target_pattern):
+                if _match(matcher, filepath):
                     target_paths.append(filepath)
         else:
             target_paths.append(target_pattern)
@@ -83,14 +135,26 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
         # Source2Viewer process per compiled file, each unpacking and decompiling - is the
         # only part worth handing to a pool, and a mod with a broad pattern can need a
         # dozen of them back to back.
-        jobs: list[tuple[str, bytes]] = []
-        for path in target_paths:
-            clean_path = path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
+        clean_paths = [path.strip().strip('"').strip("'").replace("\\", "/").lstrip("/") for path in target_paths]
+        # The compiled assets come out of the pak one 64 KiB read at a time in Python; the
+        # helper unpacks the whole set in native code, so the slow part of a broad pattern
+        # is done once instead of per file.
+        from_pak = [
+            path
+            for path in clean_paths
+            if not os.path.exists(os.path.join(constants.minify_dota_compile_output_path, path))
+        ]
+        unpacked = _unpack_targets(dota_pak_contents, from_pak)
 
+        jobs: list[tuple[str, bytes]] = []
+        for clean_path in clean_paths:
             try:
                 dest_file = os.path.join(constants.minify_dota_compile_output_path, clean_path)
                 if os.path.exists(dest_file):
                     with open(dest_file, "rb") as f:
+                        data = f.read()
+                elif clean_path in unpacked:
+                    with open(unpacked[clean_path], "rb") as f:
                         data = f.read()
                 else:
                     pakfile = dota_pak_contents.get_file(clean_path)

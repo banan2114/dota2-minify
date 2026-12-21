@@ -366,3 +366,41 @@ def test_handle_non_default_path_does_not_wait_for_a_dialog(monkeypatch):
     monkeypatch.setattr("os.path.exists", lambda path: False)
 
     assert steam.handle_non_default_path("/nowhere") == "/nowhere"
+
+
+def test_a_steam_config_file_is_parsed_once_per_version(tmp_path):
+    """A localconfig.vdf of a few megabytes is asked for several times in a run: the account
+    list, the language argument, the prelaunch command."""
+    import core.steam as steam
+
+    path = tmp_path / "localconfig.vdf"
+    path.write_text(
+        '"UserLocalConfigStore"\n{\n\t"friends"\n\t{\n\t\t"PersonaName"\t\t"first"\n\t}\n}\n',
+        encoding="utf-8",
+    )
+
+    first = steam.read_vdf(str(path))
+    second = steam.read_vdf(str(path))
+    assert first is second
+    assert second["UserLocalConfigStore"]["friends"]["PersonaName"] == "first"
+
+    # Another file version - Steam rewrote it - is parsed again.
+    path.write_text(
+        '"UserLocalConfigStore"\n{\n\t"friends"\n\t{\n\t\t"PersonaName"\t\t"second"\n\t}\n}\n',
+        encoding="utf-8",
+    )
+    assert steam.read_vdf(str(path))["UserLocalConfigStore"]["friends"]["PersonaName"] == "second"
+
+
+def test_writing_a_steam_config_file_drops_the_parsed_copy(tmp_path):
+    import core.steam as steam
+
+    path = tmp_path / "localconfig.vdf"
+    path.write_text('"boot"\n{\n\t"UILanguage"\t\t"english"\n}\n', encoding="utf-8")
+
+    data = steam.read_vdf(str(path))
+    data["boot"]["UILanguage"] = "dutch"
+    steam.write_vdf(str(path), data)
+
+    assert "dutch" in path.read_text(encoding="utf-8")
+    assert steam.read_vdf(str(path))["boot"]["UILanguage"] == "dutch"

@@ -1,14 +1,15 @@
 """Blanking files, the most repeated work of a patch run.
 
 A directory rule names every file under it, two mods hide the same tree models, and the
-shipped mods carry over a hundred such rules between them - so the same copy is asked for
-again and again. Blanking is idempotent: the second copy is the same file. These tests keep
-the run from doing it twice, and keep the answer (the file that ends up on disk) the same.
+shipped mods carry over a hundred such rules between them - so the same file is asked for
+again and again. Blanking is idempotent: the second rule is a no-op. What a rule records
+is the entry the pak has to carry, not a file on disk: thousands of blank copies cost more
+to write, read and delete than the archive they end up in.
 """
 
 import pytest
 
-from core import base, constants, parallel
+from core import base, constants
 from patch import blacklist
 
 
@@ -33,21 +34,6 @@ def paths(tmp_path, monkeypatch):
     return output
 
 
-@pytest.fixture
-def handed_over(monkeypatch):
-    """Records what each call actually asks the pool to do."""
-    calls = []
-
-    def fake_run(function, items, what, workers=None):
-        items = list(items)
-        calls.append(items)
-        for item in items:
-            function(item)
-
-    monkeypatch.setattr(parallel, "run_parallel", fake_run)
-    return calls
-
-
 def write_blacklist(tmp_path, name, lines):
     folder = tmp_path / name
     folder.mkdir()
@@ -56,55 +42,72 @@ def write_blacklist(tmp_path, name, lines):
     return str(path)
 
 
-def test_a_blanked_file_lands_on_disk(paths, handed_over):
+def test_a_blanked_file_becomes_an_entry_the_pak_carries(paths):
     source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c"])
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert (paths / "materials" / "a.vmat_c").read_bytes() == b"BLANK"
+    blanks = blacklist.pak_blanks()
+    assert list(blanks) == ["materials/a.vmat_c"]
+    assert blanks["materials/a.vmat_c"].endswith("blank.vmat_c")
+    assert not (paths / "materials" / "a.vmat_c").exists()
 
 
-def test_the_same_line_twice_is_one_copy(paths, handed_over):
+def test_the_same_line_twice_is_one_entry(paths):
     source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c", "materials/a.vmat_c"])
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over == [["materials/a.vmat_c"]]
+    assert list(blacklist.pak_blanks()) == ["materials/a.vmat_c"]
 
 
-def test_another_mod_blanking_the_same_file_is_not_work(paths, handed_over):
+def test_another_mod_blanking_the_same_file_is_not_work(paths):
     first = write_blacklist(paths.parent, "one", ["materials/a.vmat_c"])
     second = write_blacklist(paths.parent, "two", ["materials/a.vmat_c"])
 
     blacklist.process(first, "one", (".vmat_c", ".vmdl_c", ".txt"))
     blacklist.process(second, "two", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over[1] == []
+    assert list(blacklist.pak_blanks()) == ["materials/a.vmat_c"]
 
 
-def test_a_new_run_blanks_again(paths, handed_over):
+def test_a_new_run_blanks_again(paths):
     source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c"])
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+    blacklist.pak_blanks()["materials/a.vmat_c"] = "gone"
 
     blacklist.reset()
+    assert blacklist.pak_blanks() == {}
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert handed_over == [["materials/a.vmat_c"], ["materials/a.vmat_c"]]
+    assert list(blacklist.pak_blanks()) == ["materials/a.vmat_c"]
 
 
-def test_a_directory_rule_reaches_every_file(paths, handed_over, monkeypatch):
+def test_a_directory_rule_reaches_every_file(paths, monkeypatch):
     monkeypatch.setattr(blacklist.pak_cache, "lookup", lambda line: ["materials/x/a.vmat_c", "materials/x/b.vmdl_c"])
     source = write_blacklist(paths.parent, "mod", [">>materials/x"])
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert sorted(handed_over[0]) == ["materials/x/a.vmat_c", "materials/x/b.vmdl_c"]
-    assert (paths / "materials" / "x" / "b.vmdl_c").read_bytes() == b"BLANK"
+    assert sorted(blacklist.pak_blanks()) == ["materials/x/a.vmat_c", "materials/x/b.vmdl_c"]
 
 
-def test_an_extension_with_no_blank_file_warns_once(paths, handed_over, monkeypatch):
-    """A directory rule over a folder of files we ship no blank for would otherwise write
-    the same warning once per file."""
+def test_a_staged_file_the_rule_hides_is_dropped(paths):
+    """The mod shipped the file and then hid it: the entry has to win, not the copy."""
+    staged = paths / "materials" / "a.vmat_c"
+    staged.parent.mkdir(parents=True)
+    staged.write_bytes(b"a texture the mod brought itself")
+
+    source = write_blacklist(paths.parent, "mod", ["materials/a.vmat_c"])
+    blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+
+    assert not staged.exists()
+    assert list(blacklist.pak_blanks()) == ["materials/a.vmat_c"]
+
+
+def test_an_extension_with_no_blank_file_warns_once(paths, monkeypatch):
+    """A directory rule over a folder of files we ship no blank for would otherwise warn
+    about the same missing blank once per file."""
 
     warnings = []
     monkeypatch.setattr(blacklist.log, "write_warning", warnings.append)
@@ -115,21 +118,22 @@ def test_an_extension_with_no_blank_file_warns_once(paths, handed_over, monkeypa
 
     assert len(warnings) == 1
     assert "Invalid Extension" in warnings[0]
+    assert blacklist.pak_blanks() == {}
 
 
-def test_the_blank_file_is_read_once_per_extension(paths, handed_over, monkeypatch):
-    reads = []
-    real_open = open
-
-    def counting_open(path, mode="r", *args, **kwargs):
-        if str(path).endswith(".vmat_c") and "blanks" in str(path):
-            reads.append(path)
-        return real_open(path, mode, *args, **kwargs)
-
-    monkeypatch.setattr("builtins.open", counting_open)
-    source = write_blacklist(paths.parent, "mod", [f"materials/{index}.vmat_c" for index in range(50)])
+def test_the_blank_file_of_each_extension_is_named_not_read(paths):
+    """Nothing is copied, so nothing has to be opened: only the path is remembered."""
+    source = write_blacklist(
+        paths.parent, "mod", [f"materials/{index}.{ext}" for index, ext in enumerate(["vmat_c"] * 50)]
+    )
+    source_two = write_blacklist(paths.parent, "mod2", ["materials/b.vmdl_c"])
 
     blacklist.process(source, "mod", (".vmat_c", ".vmdl_c", ".txt"))
+    blacklist.process(source_two, "mod2", (".vmat_c", ".vmdl_c", ".txt"))
 
-    assert len(reads) == 1, reads
-    assert sum(1 for path in paths.rglob("*.vmat_c")) == 50
+    blanks = blacklist.pak_blanks()
+    assert len(blanks) == 51
+    assert set(blanks.values()) == {
+        str(paths.parent / "blanks" / "blank.vmat_c"),
+        str(paths.parent / "blanks" / "blank.vmdl_c"),
+    }

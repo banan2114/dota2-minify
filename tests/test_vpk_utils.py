@@ -185,3 +185,97 @@ def test_pack_cleans_stale_chunks(tmp_path):
     vpk_utils.pack(str(source_dir), dir_vpk_path, chunk_size=10 * 1024 * 1024)
     assert (out_dir / "pak66_000.vpk").exists()
     assert not (out_dir / "pak66_001.vpk").exists()
+
+
+def _blanking_workspace(tmp_path):
+    """A staging folder, two blank files, and the entries a patch would hide."""
+    source = tmp_path / "staging"
+    (source / "materials").mkdir(parents=True)
+    (source / "materials" / "kept.vmat_c").write_bytes(b"real content")
+
+    blanks = tmp_path / "blanks"
+    blanks.mkdir()
+    (blanks / "blank.vmat_c").write_bytes(b"BLANK-VMAT")
+    (blanks / "blank.vmdl_c").write_bytes(b"B")
+
+    hidden = {
+        "materials/hidden/a.vmat_c": str(blanks / "blank.vmat_c"),
+        "materials/hidden/deep/nested/b.vmdl_c": str(blanks / "blank.vmdl_c"),
+    }
+    return source, hidden
+
+
+def test_the_pak_carries_the_entries_the_mods_hid(tmp_path):
+    source, hidden = _blanking_workspace(tmp_path)
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+
+    vpk_utils.pack(str(source), pak_path, blanks=hidden)
+
+    pak = vpk.open(pak_path)
+    assert pak["materials/hidden/a.vmat_c"].read() == b"BLANK-VMAT"
+    assert pak["materials/hidden/deep/nested/b.vmdl_c"].read() == b"B"
+    assert pak["materials/kept.vmat_c"].read() == b"real content"
+    assert sorted(pak) == [
+        "materials/hidden/a.vmat_c",
+        "materials/hidden/deep/nested/b.vmdl_c",
+        "materials/kept.vmat_c",
+    ]
+
+
+def test_the_pak_carries_hidden_entries_in_chunks_too(tmp_path):
+    source, hidden = _blanking_workspace(tmp_path)
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+
+    vpk_utils.pack(str(source), pak_path, chunk_size=4, blanks=hidden)
+
+    pak = vpk.open(pak_path)
+    assert pak["materials/hidden/a.vmat_c"].read() == b"BLANK-VMAT"
+    assert pak["materials/hidden/deep/nested/b.vmdl_c"].read() == b"B"
+    assert pak.verify()
+
+
+def test_the_pak_carries_hidden_entries_embedded_too(tmp_path):
+    source, hidden = _blanking_workspace(tmp_path)
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+
+    vpk_utils.pack(str(source), pak_path, chunk_size=None, blanks=hidden)
+
+    pak = vpk.open(pak_path)
+    assert pak["materials/hidden/a.vmat_c"].read() == b"BLANK-VMAT"
+    assert pak.verify()
+
+
+def test_a_file_staged_after_the_rule_is_what_gets_packed(tmp_path):
+    """A later mod can put the file back; the last writer is what the game sees."""
+    source, hidden = _blanking_workspace(tmp_path)
+    staged = source / "materials" / "hidden" / "a.vmat_c"
+    staged.parent.mkdir(parents=True)
+    staged.write_bytes(b"staged later")
+
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+    vpk_utils.pack(str(source), pak_path, blanks=hidden)
+    assert vpk.open(pak_path)["materials/hidden/a.vmat_c"].read() == b"staged later"
+
+
+def test_a_hidden_entry_that_never_made_it_into_the_pak_is_named(tmp_path):
+    source, hidden = _blanking_workspace(tmp_path)
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+    vpk_utils.pack(str(source), pak_path, blanks={})
+
+    checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(str(pak_path), str(source), blanks=hidden)
+
+    assert checked == 3
+    assert missing == ["materials/hidden/a.vmat_c", "materials/hidden/deep/nested/b.vmdl_c"]
+    assert wrong_size == [] and leftovers == []
+
+
+def test_a_hidden_entry_of_the_wrong_size_is_named(tmp_path):
+    source, hidden = _blanking_workspace(tmp_path)
+    pak_path = str(tmp_path / "out" / "pak66_dir.vpk")
+    vpk_utils.pack(str(source), pak_path, blanks=hidden)
+
+    (tmp_path / "blanks" / "blank.vmat_c").write_bytes(b"a longer blank file")
+    _, _, wrong_size, _ = vpk_utils.verify_pack(str(pak_path), str(source), blanks=hidden)
+
+    assert len(wrong_size) == 1
+    assert wrong_size[0].startswith("materials/hidden/a.vmat_c (")

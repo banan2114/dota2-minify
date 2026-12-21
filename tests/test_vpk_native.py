@@ -188,3 +188,46 @@ def test_helper_keeps_embedded_data_out_of_the_chunk_table(tmp_path):
     assert data_size == 20
     assert hash_size == 0
     assert vpk.open(str(pak))["a.bin"].read() == b"A" * 20
+
+
+@needs_binary
+def test_helper_builds_the_entries_a_patch_hid(tmp_path, monkeypatch):
+    """The hidden files are never written: the helper takes their content from the blank
+    file the list names."""
+    monkeypatch.setattr(vpk_native.base, "cache_dir", str(tmp_path / "cache"))
+    (tmp_path / "cache").mkdir()
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "kept.txt").write_bytes(b"real content")
+    blank = tmp_path / "blank.vmat_c"
+    blank.write_bytes(b"BLANK-VMAT")
+    pak_path = str(tmp_path / "pak66_dir.vpk")
+
+    assert vpk_native.pack(
+        str(source),
+        pak_path,
+        None,
+        {"materials/hidden/a.vmat_c": str(blank)},
+    )
+
+    pak = vpk.open(pak_path)
+    assert pak["materials/hidden/a.vmat_c"].read() == b"BLANK-VMAT"
+    assert pak["kept.txt"].read() == b"real content"
+    pak.verify()
+
+
+@needs_binary
+def test_helper_dumps_a_whole_archive(tmp_path):
+    """A dump is the helper's bulk extract, and it keeps the check_exists rule."""
+    pak = _package(tmp_path)
+    target = tmp_path / "out"
+
+    assert vpk_native.extract(str(pak), str(target), []) is True
+    assert (target / "a.txt").read_bytes() == b"hello minify\n"
+    assert (target / "sub" / "b.bin").read_bytes() == b"BINARY\x00\x01\x02"
+
+    (target / "a.txt").write_bytes(b"local")
+    assert vpk_native.extract(str(pak), str(target), []) is True
+    assert (target / "a.txt").read_bytes() == b"local"
+    assert vpk_native.extract(str(pak), str(target), [], force=True) is True
+    assert (target / "a.txt").read_bytes() == b"hello minify\n"

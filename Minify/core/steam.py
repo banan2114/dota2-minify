@@ -10,6 +10,37 @@ import vdf
 
 from core import base, config, log, output, utils
 
+# Steam rewrites these files while it runs, so a parse is reused only while the file on disk
+# is still the one that was parsed; a write through this module drops it. A localconfig.vdf
+# of a few megabytes takes a fifth of a second to parse and a patch run asks for the same
+# file several times - the account list, the language argument, the prelaunch command - so
+# the second and third answers are free.
+_vdf_cache: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def read_vdf(path: str) -> dict:
+    """Parsed contents of a Steam config file, parsed once per version of that file."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        stat = None
+    if stat is not None and (cached := _vdf_cache.get(path)) is not None:
+        if cached[0] == (stat.st_mtime_ns, stat.st_size):
+            return cached[1]
+
+    with utils.open_utf8R(path) as file:
+        data = vdf.load(file)
+    if stat is not None:
+        _vdf_cache[path] = ((stat.st_mtime_ns, stat.st_size), data)
+    return data
+
+
+def write_vdf(path: str, data: dict) -> None:
+    """Writes a Steam config file and forgets what was parsed from it."""
+    with utils.open_utf8R(path, "w") as file:
+        vdf.dump(data, file, pretty=True)
+    _vdf_cache.pop(path, None)
+
 
 def remove_lang_args(arg_string):
     "Parse launch options, remove language argument and return a clean string"
@@ -89,8 +120,7 @@ def add_prelaunch_to_launch_options(check_only=False):
         if not os.path.exists(vdf_path):
             continue
 
-        with utils.open_utf8R(vdf_path) as file:
-            data = vdf.load(file)
+        data = read_vdf(vdf_path)
 
         try:
             launch_options = data["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"][base.STEAM_DOTA_ID][
@@ -119,8 +149,7 @@ def add_prelaunch_to_launch_options(check_only=False):
             data["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"][base.STEAM_DOTA_ID]["LaunchOptions"] = (
                 new_options
             )
-            with utils.open_utf8R(vdf_path, "w") as file:
-                vdf.dump(data, file, pretty=True)
+            write_vdf(vdf_path, data)
             changed = True
 
     return changed
@@ -146,10 +175,9 @@ def fix_launch_options(check_only=False):
         if not os.path.exists(vdf_path):
             continue
 
-        with utils.open_utf8R(vdf_path) as file:
-            if not check_only:
-                output.add_text("&checking_launch_options")
-            data = vdf.load(file)
+        if not check_only:
+            output.add_text("&checking_launch_options")
+        data = read_vdf(vdf_path)
 
         locale = config.get_locale()
         try:
@@ -172,8 +200,7 @@ def fix_launch_options(check_only=False):
             data["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"][base.STEAM_DOTA_ID]["LaunchOptions"] = (
                 f"-language {locale} {remove_lang_args(launch_options)}"
             )
-            with utils.open_utf8R(vdf_path, "w") as file:
-                vdf.dump(data, file, pretty=True)
+            write_vdf(vdf_path, data)
             successful_ids.append(steam_id)
     return successful_ids
 
@@ -196,8 +223,7 @@ def remove_minify_lang():
         if not os.path.exists(vdf_path):
             continue
 
-        with utils.open_utf8R(vdf_path) as file:
-            data = vdf.load(file)
+        data = read_vdf(vdf_path)
 
         locale = config.get("output_locale")
         if locale != "english":
@@ -214,8 +240,7 @@ def remove_minify_lang():
             data["UserLocalConfigStore"]["Software"]["Valve"]["Steam"]["apps"][base.STEAM_DOTA_ID]["LaunchOptions"] = (
                 remove_specific_lang_arg(launch_options, config.get_locale())
             )
-            with utils.open_utf8(vdf_path, "w") as file:
-                vdf.dump(data, file, pretty=True)
+            write_vdf(vdf_path, data)
             successful_ids.append(steam_id)
 
     return successful_ids
@@ -233,8 +258,7 @@ def restore_boot_language():
         return False
 
     try:
-        with utils.open_utf8R(boot_vcfg_path) as file:
-            data = vdf.load(file)
+        data = read_vdf(boot_vcfg_path)
     except Exception:
         log.write_warning("Error reading boot.vcfg")
         return False
@@ -243,8 +267,7 @@ def restore_boot_language():
         return False
 
     data["boot"]["UILanguage"] = "english"
-    with utils.open_utf8(boot_vcfg_path, "w") as file:
-        vdf.dump(data, file, pretty=True)
+    write_vdf(boot_vcfg_path, data)
     return True
 
 
@@ -273,8 +296,7 @@ def fix_boot_language(check_only=False):
         return True
 
     data.setdefault("boot", {})["UILanguage"] = locale
-    with utils.open_utf8(boot_vcfg_path, "w") as file:
-        vdf.dump(data, file, pretty=True)
+    write_vdf(boot_vcfg_path, data)
     return True
 
 
@@ -498,10 +520,9 @@ def get_steam_accounts():
         if not username:
             localconfig_path = os.path.join(ROOT, "userdata", user_id, "config", "localconfig.vdf")
             if os.path.exists(localconfig_path):
-                with utils.open_utf8R(localconfig_path) as f:
-                    data = vdf.load(f)
-                    friends = data.get("UserLocalConfigStore", {}).get("friends", {})
-                    username = friends.get("PersonaName", "?")
+                data = read_vdf(localconfig_path)
+                friends = data.get("UserLocalConfigStore", {}).get("friends", {})
+                username = friends.get("PersonaName", "?")
             else:
                 username = "?"
 
