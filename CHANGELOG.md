@@ -20,6 +20,8 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 - Replace inherited upstream contribution instructions with fork-specific setup, verification,
   and contributor-access guidance. `AGENTS.md` now contains agent workflow guidance separately.
+- Trim the README to this fork's information and required source/license credit; remove the
+  unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
 
 ## [3.3.3] - 2026-12-21
 

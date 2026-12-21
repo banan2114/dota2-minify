@@ -117,6 +117,20 @@ def test_readme_badges_describe_this_fork():
     assert "egezenn.github.io/dota2-minify" not in source
 
 
+def test_readme_omits_upstream_promotions_and_contributor_lists():
+    source = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "https://github.com/Egezenn/dota2-minify" in source  # concise origin credit remains
+    for removed in (
+        "github.com/sponsors/Egezenn",
+        "buymeacoffee.com/egezenn",
+        "contrib.rocks/image?repo=egezenn/dota2-minify",
+        "## Special thanks to",
+        "## Sponsors",
+    ):
+        assert removed not in source
+
+
 def test_development_guide_uses_this_repository():
     source = (DOCS / "wiki" / "development.md").read_text(encoding="utf-8")
 
