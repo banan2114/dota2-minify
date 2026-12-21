@@ -95,9 +95,35 @@ fn extract(path: &str, dir: &str, mut options: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// Entries the archive carries without a file on disk: one `pak path<TAB>file` per line.
+///
+/// A patch hides tens of thousands of game files by replacing each of them with a blank
+/// one, and creating that many files - on a filesystem with an antivirus watching it, then
+/// reading them back here and deleting them again - is a large part of the time a patch
+/// takes. The entries are built from the blank file the line names instead.
+///
+/// A path that is already an entry was packed from the folder: a mod staged that file
+/// after another mod's rule hid it, and the file is what the game should see.
+fn add_blanks(builder: &mut PakBuilder, list: &str) -> Result<()> {
+    let text = fs::read_to_string(list)?;
+    for (number, line) in text.lines().enumerate() {
+        if line.is_empty() {
+            continue;
+        }
+        let (entry, source) = line
+            .split_once('\t')
+            .ok_or_else(|| Error::Invalid(format!("blank list line {}: no file", number + 1)))?;
+        if !builder.contains(entry) {
+            builder.add_file(entry, source)?;
+        }
+    }
+    Ok(())
+}
+
 fn create(dir: &str, path: &str, mut options: &[&str]) -> Result<()> {
     let mut force = false;
     let mut chunk = None;
+    let mut blanks: Option<&str> = None;
     while let Some((option, rest)) = options.split_first() {
         options = rest;
         match *option {
@@ -112,12 +138,22 @@ fn create(dir: &str, path: &str, mut options: &[&str]) -> Result<()> {
                 );
                 options = rest;
             }
+            "--blank-list" if blanks.is_none() => {
+                let (list, rest) = options
+                    .split_first()
+                    .ok_or_else(|| invalid("--blank-list requires a file"))?;
+                blanks = Some(*list);
+                options = rest;
+            }
             _ => return Err(invalid("invalid create option")),
         }
     }
     let root = Path::new(dir);
     let mut builder = PakBuilder::new();
     collect(&mut builder, root, root)?;
+    if let Some(list) = blanks {
+        add_blanks(&mut builder, list)?;
+    }
     builder.write_with_force(path, chunk, force)
 }
 
@@ -149,7 +185,7 @@ fn run() -> Result<()> {
         }
         ["extract", path, dir, options @ ..] => extract(path, dir, options)?,
         ["create", dir, path, options @ ..] => create(dir, path, options)?,
-        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--only <path>]... [--force] | create <dir> <out.vpk> [--chunk-size <bytes>] [--force]")),
+        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--only <path>]... [--force] | create <dir> <out.vpk> [--chunk-size <bytes>] [--blank-list <file>] [--force]")),
     }
     Ok(())
 }

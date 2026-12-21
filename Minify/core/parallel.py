@@ -34,12 +34,10 @@ def run_parallel(function: Callable, items: Iterable, what: str, workers: int | 
         return
 
     workers = workers or min(32, (os.cpu_count() or 1) + 4)
+    # Two items used to run on the calling thread to save the pool. That is right for a
+    # pair of copies and wrong for the calls that matter here: the remap hands over two
+    # Source2Viewer decompiles, a second each, and they ran one after the other.
     chunk_size = max(1, len(work) // (workers * MIN_CHUNKS_PER_WORKER))
-    if chunk_size == 1 and len(work) <= 2:
-        # A pool for one or two items is a thread that starts, takes one job and stops.
-        for item in work:
-            guarded(item)
-        return
 
     chunks = [work[index : index + chunk_size] for index in range(0, len(work), chunk_size)]
     with ThreadPoolExecutor(max_workers=workers) as executor:

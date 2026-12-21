@@ -48,6 +48,22 @@ from patch import (
 dota_version_changed = False
 
 
+def clean_build_dirs():
+    """Deletes the folders a run stages its work in.
+
+    It happens at the end of a good run and at the end of a cancelled one, and it was the
+    largest part of what the timing report could not account for.
+    """
+    with timing.phase("cleanup"):
+        fs.remove_path(
+            constants.minify_dota_compile_input_path,
+            constants.minify_dota_compile_output_path,
+            base.build_dir,
+            base.replace_dir,
+            base.merge_dir,
+        )
+
+
 def _names_list(names, limit: int = vpk_utils.VERIFY_REPORT_LIMIT) -> str:
     """First few paths for a message, so a broken pak does not flood the terminal."""
     shown = ", ".join(names[:limit])
@@ -64,16 +80,18 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
     blacklist.reset()
     steps.reset()
 
-    if conditions.is_dota_running("&close_dota_terminal", "warning"):
-        return
+    with timing.phase("checks"):
+        if conditions.is_dota_running("&close_dota_terminal", "warning"):
+            return
 
     steps.begin("prepare")
-    if not conditions.check_binaries():
-        with timing.phase("dependencies"):
-            conditions.resolve_dependencies()
+    with timing.phase("checks"):
         if not conditions.check_binaries():
-            output.add_text("&failure_terminal", msg_type="error")
-            return
+            with timing.phase("dependencies"):
+                conditions.resolve_dependencies()
+            if not conditions.check_binaries():
+                output.add_text("&failure_terminal", msg_type="error")
+                return
 
     try:
         mod_list = constants.mods_with_order
@@ -129,7 +147,11 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # crashed run must not leave a version stamp that hides stale contents next time.
         dota_version_changed = current_dota_version != cached_dota_version
 
-        dota_pak_contents = vpk.open(constants.dota_game_pak_path)
+        # Reading the file list is the one expensive part of opening the game's pak, and
+        # the run walks that list several times: parsed here once it costs what it cost
+        # before, and every walk after it is free.
+        with timing.phase("game pak index"):
+            dota_pak_contents = vpk_utils.load_index(vpk.open(constants.dota_game_pak_path))
         dota_extracts = []
         core_extracts = []
 
@@ -334,7 +356,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
         # Hand the mods' pak lookups to the next run: they depend on the game's file
         # list, not on the mods, so a patch on the same Dota version skips the searches.
-        pak_cache.flush()
+        with timing.phase("pak cache"):
+            pak_cache.flush()
         steps.end("mods")
 
         if conditions.workshop_installed:
@@ -401,7 +424,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
             with timing.phase("resourcecompiler"):
                 helper.compile()
-        helper.bulk_exec_script("after_recompile", mods=script_mods)
+        with timing.phase("post-recompile scripts"):
+            helper.bulk_exec_script("after_recompile", mods=script_mods)
 
         cancel.checkpoint()
         if replacer_source_extracts:
@@ -428,12 +452,17 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         fs.create_dirs(helper.output_path)
         output.add_text("&compiling_terminal")
         pak_path = os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk")
+        # The files the mods hid are not on disk: the packer builds their entries from the
+        # blank files, which saves writing (and reading, and deleting) tens of thousands of
+        # a few hundred bytes each.
+        blanks = blacklist.pak_blanks()
         steps.begin("pack")
         with timing.phase("vpk pack"):
             vpk_utils.pack(
                 constants.minify_dota_compile_output_path,
                 pak_path,
                 chunk_size=None if config.get("non_chunked_vpk") else vpk_utils.DEFAULT_VPK_CHUNK_SIZE,
+                blanks=blanks,
             )
         steps.end("pack")
 
@@ -448,7 +477,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         with timing.phase("self-check"):
             try:
                 checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(
-                    pak_path, constants.minify_dota_compile_output_path
+                    pak_path, constants.minify_dota_compile_output_path, blanks=blanks
                 )
             except vpk_utils.PackUnverifiable as error:
                 # The archive could not be looked at - a locked file, a handle limit. That
@@ -457,13 +486,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             except RuntimeError as error:
                 vpk_utils.remove_pak_family(pak_path)
                 output.add_text("&pak_verify_broken", str(error), msg_type="error")
-                fs.remove_path(
-                    constants.minify_dota_compile_input_path,
-                    constants.minify_dota_compile_output_path,
-                    base.build_dir,
-                    base.replace_dir,
-                    base.merge_dir,
-                )
+                clean_build_dirs()
                 steps.end("verify")
                 return
 
@@ -483,58 +506,54 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # -------------------------- Clean paths and inform -------------------------- #
         # ---------------------------------------------------------------------------- #
 
-        fs.remove_path(
-            constants.minify_dota_compile_input_path,
-            constants.minify_dota_compile_output_path,
-            base.build_dir,
-            base.replace_dir,
-            base.merge_dir,
-        )
+        clean_build_dirs()
 
         # handle language option automatically
-        if config.get("fix_options"):
-            steam.fix_boot_language()
-            launch_needs_fix = bool(steam.fix_launch_options(check_only=True))
-            prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
+        with timing.phase("steam options"):
+            if config.get("fix_options"):
+                steam.fix_boot_language()
+                launch_needs_fix = bool(steam.fix_launch_options(check_only=True))
+                prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
 
-            if launch_needs_fix or prelaunch_needs_fix:
-                steam_name = os.path.basename(steam.steam_executable_path)
-                steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
+                if launch_needs_fix or prelaunch_needs_fix:
+                    steam_name = os.path.basename(steam.steam_executable_path)
+                    steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
 
-                if steam_running:
-                    if base.is_win:
-                        fs.open_thing(steam.steam_executable_path, "-exitsteam")
-                    else:
-                        subprocess.Popen(
-                            ["bash", "-c", "steam -exitsteam"],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
+                    if steam_running:
+                        if base.is_win:
+                            fs.open_thing(steam.steam_executable_path, "-exitsteam")
+                        else:
+                            subprocess.Popen(
+                                ["bash", "-c", "steam -exitsteam"],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                            )
 
-                    steam_close_retries = 0
-                    while any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"])):
-                        if steam_close_retries >= 3:
-                            output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
-                            break
-                        output.add_text("&waiting_steam_to_close", indent=True)
-                        time.sleep(2)
-                        steam_close_retries += 1
-                    time.sleep(1)
+                        steam_close_retries = 0
+                        while any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"])):
+                            if steam_close_retries >= 3:
+                                output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
+                                break
+                            output.add_text("&waiting_steam_to_close", indent=True)
+                            time.sleep(2)
+                            steam_close_retries += 1
+                        time.sleep(1)
 
-                launch_fixed = bool(steam.fix_launch_options())
-                prelaunch_added = steam.add_prelaunch_to_launch_options()
+                    launch_fixed = bool(steam.fix_launch_options())
+                    prelaunch_added = steam.add_prelaunch_to_launch_options()
 
-                if steam_running and (launch_fixed or prelaunch_added or steam_close_retries < 3):
-                    if base.is_win:
-                        fs.open_thing(steam.steam_executable_path)
-                    else:
-                        subprocess.Popen(
-                            ["bash", "-c", "steam"],
-                            stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL,
-                        )
+                    if steam_running and (launch_fixed or prelaunch_added or steam_close_retries < 3):
+                        if base.is_win:
+                            fs.open_thing(steam.steam_executable_path)
+                        else:
+                            subprocess.Popen(
+                                ["bash", "-c", "steam"],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                            )
 
-        helper.bulk_exec_script("after_patch", False, mods=script_mods)
+        with timing.phase("post-patch scripts"):
+            helper.bulk_exec_script("after_patch", False, mods=script_mods)
 
         output.add_separator()
         output.add_text("&success_terminal", msg_type="success")
@@ -545,13 +564,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
 
     # Ctrl+C from the command line means the same thing as the stop button.
     except (cancel.PatchCancelled, KeyboardInterrupt):
-        fs.remove_path(
-            constants.minify_dota_compile_input_path,
-            constants.minify_dota_compile_output_path,
-            base.build_dir,
-            base.replace_dir,
-            base.merge_dir,
-        )
+        clean_build_dirs()
         output.add_separator()
         output.add_text("&patch_cancelled_terminal", msg_type="warning")
 

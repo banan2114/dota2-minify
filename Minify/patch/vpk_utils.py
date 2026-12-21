@@ -14,15 +14,69 @@ DEFAULT_VPK_CHUNK_SIZE = 100 * 1024 * 1024
 VPK_ARCHIVE_MD5_CHUNK_SIZE = 1024 * 1024
 
 
-def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_CHUNK_SIZE):
+def load_index(pak):
+    """Parses an archive's file list once and returns the same object.
+
+    `vpk.open` reads only the header: every `for path in pak` after that parses the whole
+    tree again, which for the game's pak is a hundred thousand entries read a few bytes at
+    a time. The patcher walks that list from more than one place (the pak contents cache,
+    a remap pattern, the extract fallback), so it is parsed here, once, and the walks that
+    follow are walks over a dict.
+    """
+    if getattr(pak, "tree", None) is None:
+        pak.read_index()
+    return pak
+
+
+def usable_blanks(blanks) -> dict[str, str]:
+    """The blank entries whose blank file is still shipped: pak path -> blank file.
+
+    Every entry of an extension shares one blank file, so this is a handful of checks no
+    matter how many entries there are.
+    """
+    if not blanks:
+        return {}
+    known: dict[str, bool] = {}
+    usable = {}
+    for path, template in blanks.items():
+        if template not in known:
+            known[template] = os.path.isfile(template)
+        if known[template]:
+            usable[path] = template
+    return usable
+
+
+def _blank_entry(path: str):
+    """Splits a hidden path the way the pak tree stores it: (extension, directory, name)."""
+    filename = path.rsplit("/", 1)[-1]
+    directory = path[: len(path) - len(filename)].rstrip("/") or " "
+    if "." in filename:
+        name, extension = filename.rsplit(".", 1)
+    else:
+        name, extension = filename, " "
+    return extension, directory, name
+
+
+def pack(
+    source_dir,
+    output_vpk_dir_path,
+    chunk_size: int | None = DEFAULT_VPK_CHUNK_SIZE,
+    blanks=None,
+):
     """
     Packs source_dir into a VPK v2 archive (e.g. pak66_dir.vpk + pak66_000.vpk, ...).
     Each external archive is capped at chunk_size bytes. When chunk_size is None,
     file data is embedded in the directory VPK.
+
+    `blanks` maps pak paths to the blank file their entry stands for: the files the mods
+    hid, which are carried by the archive instead of being written out and packed. A file
+    on disk wins over an entry - a mod can stage one after another mod's rule hid it, and
+    the last writer is what the game should see.
     """
+    hidden = usable_blanks(blanks)
     # The Rust helper takes the whole job when it can; on any refusal the code below
     # builds the same archive family in Python.
-    if vpk_native.pack(source_dir, output_vpk_dir_path, chunk_size):
+    if vpk_native.pack(source_dir, output_vpk_dir_path, chunk_size, hidden):
         return
 
     base_name = os.path.splitext(output_vpk_dir_path)[0]
@@ -37,8 +91,11 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
             if item.startswith(f"{prefix_filename}_") and item.endswith(".vpk"):
                 fs.remove_path(os.path.join(output_dir, item))
 
-    # Collect files into extension -> relpath -> [(filename_no_ext, full_filename, abs_path)]
+    # Collect files into extension -> relpath -> [(name, filename, file_to_read, pak_path)]
+    # The pak path is the key of `file_entries_meta`: empty files share one blank file, so
+    # the source path is not unique.
     tree = {}
+    on_disk = set()
     for root, _, filenames in os.walk(source_dir):
         rel = os.path.relpath(root, source_dir).replace("\\", "/")
         if rel == ".":
@@ -51,7 +108,19 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
             else:
                 name, ext = parts[0], parts[1]
 
-            tree.setdefault(ext, {}).setdefault(rel, []).append((name, filename, os.path.join(root, filename)))
+            key = filename if rel == " " else f"{rel}/{filename}"
+            on_disk.add(key)
+            tree.setdefault(ext, {}).setdefault(rel, []).append((name, filename, os.path.join(root, filename), key))
+
+    # The files the mods hid are not on disk: the archive carries their entries, built from
+    # the blank file each extension uses. The walk above already knows which paths a file
+    # was packed from, so no entry is looked at twice.
+    for path, template in hidden.items():
+        normalized = path.replace("\\", "/")
+        if normalized in on_disk:
+            continue
+        ext, rel, name = _blank_entry(normalized)
+        tree.setdefault(ext, {}).setdefault(rel, []).append((name, normalized.rsplit("/", 1)[-1], template, normalized))
 
     # Calculate tree length in bytes
     tree_length = 0
@@ -59,7 +128,7 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
         tree_length += len(ext.encode("utf-8")) + 2
         for relpath, file_entries in relpaths.items():
             tree_length += len(relpath.encode("utf-8")) + 2
-            for name, _, _ in file_entries:
+            for name, _, _, _ in file_entries:
                 tree_length += len(name.encode("utf-8")) + 1 + 18
     tree_length += 1
 
@@ -83,7 +152,7 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
             current_chunk_file = open_chunk_file(current_chunk_idx)
         for ext, relpaths in tree.items():
             for relpath, file_entries in relpaths.items():
-                for name, full_name, src_path in file_entries:
+                for name, full_name, src_path, key in file_entries:
                     file_size = os.path.getsize(src_path)
                     if (
                         chunk_size is not None
@@ -105,7 +174,7 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
                             current_chunk_file.write(chunk)
 
                     current_chunk_size += file_size
-                    file_entries_meta[src_path] = (crc & 0xFFFFFFFF, current_chunk_idx, file_offset, file_size)
+                    file_entries_meta[key] = (crc & 0xFFFFFFFF, current_chunk_idx, file_offset, file_size)
     finally:
         if current_chunk_file:
             current_chunk_file.close()
@@ -142,9 +211,9 @@ def pack(source_dir, output_vpk_dir_path, chunk_size: int | None = DEFAULT_VPK_C
             tree_bytes.extend(ext.encode("utf-8") + b"\x00")
             for relpath, file_entries in relpaths.items():
                 tree_bytes.extend(relpath.encode("utf-8") + b"\x00")
-                for name, full_name, src_path in file_entries:
+                for name, full_name, src_path, key in file_entries:
                     tree_bytes.extend(name.encode("utf-8") + b"\x00")
-                    crc, archive_idx, offset, length = file_entries_meta[src_path]
+                    crc, archive_idx, offset, length = file_entries_meta[key]
                     tree_bytes.extend(struct.pack("IHHIIH", crc, 0, archive_idx, offset, length, 0xFFFF))
                 tree_bytes.extend(b"\x00")
             tree_bytes.extend(b"\x00")
@@ -212,6 +281,18 @@ def extract(vpk_to_extract_from, paths, path_to_extract_to=base.build_dir):
 
 @timing.timed("vpk dump")
 def dump(vpk_obj, output_dir, check_exists=True):
+    # Unpacking a whole archive is exactly what the helper is for; `check_exists` decides
+    # whether the entries it finds already there are left alone. A refusal (a path it will
+    # not write, a pak it cannot read) falls through to the reader below.
+    if vpk_native.extract(
+        getattr(vpk_obj, "vpk_path", None),
+        output_dir,
+        None,
+        force=not check_exists,
+        timing_parent="vpk dump",
+    ):
+        return
+
     for filepath in vpk_obj:
         # Sanitize filepath to prevent invalid characters or quotes
         clean_path = filepath.strip().strip('"').strip("'").replace("\\", "/").lstrip("/")
@@ -248,20 +329,63 @@ def _entry_length(meta) -> int:
     return (preload_length or 0) + (file_length or 0)
 
 
-def verify_pack(pak_path, source_dir):
+# The pak built by this run is looked at more than once - the self-check compares it with
+# the folder, the marker check asks whether it is Minify's - and reading an index of
+# thousands of entries twice is a large part of the self-check. One archive is kept here.
+_entries_cache: tuple[tuple, dict] | None = None
+
+
+def _pak_sizes(pak_path) -> dict:
+    """Entry sizes of an archive, parsed once per run for a given file.
+
+    The index is read in one pass on purpose. `VPK.get_file()` opens a file handle per
+    entry and keeps it open, so asking it about every entry of a real pak - thousands of
+    files - runs the process out of descriptors on Windows (CRT limit: 512).
+    """
+    global _entries_cache
+    try:
+        stat = os.stat(pak_path)
+    except OSError:
+        stat = None
+    key = (str(pak_path), getattr(stat, "st_mtime_ns", 0), getattr(stat, "st_size", 0))
+    if _entries_cache is not None and _entries_cache[0] == key:
+        return _entries_cache[1]
+
+    pak = load_index(vpk.open(pak_path))
+    sizes = {filepath: _entry_length(meta) for filepath, meta in pak.items()}
+    _entries_cache = (key, sizes)
+    return sizes
+
+
+def _folder_entries(root_dir):
+    """`(pak path, size)` for every file under a folder.
+
+    `os.walk` plus `os.path.getsize` asks the filesystem about every file a second time;
+    the size is already in the directory listing the walk just read.
+    """
+    stack = [(root_dir, "")]
+    while stack:
+        directory, prefix = stack.pop()
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    stack.append((entry.path, f"{prefix}{entry.name}/"))
+                    continue
+                yield f"{prefix}{entry.name}", entry.stat(follow_symlinks=False).st_size
+
+
+def verify_pack(pak_path, source_dir, blanks=None):
     """Self-check of a freshly built pak against the folder it was built from.
 
     Returns `(checked, missing, wrong_size, leftovers)`. A pak that cannot be read or
     holds nothing raises: `PackUnverifiable` when the archive could not be inspected,
     `RuntimeError` when it is genuinely empty.
 
-    The index is read in one pass on purpose. `VPK.get_file()` opens a file handle per
-    entry and keeps it open, so asking it about every entry of a real pak - thousands of
-    files - runs the process out of descriptors on Windows (CRT limit: 512).
+    `blanks` are the entries the pak carries in place of a file on disk; they are checked
+    like the rest, which is the only way to notice a build that dropped them.
     """
     try:
-        pak = vpk.open(pak_path)
-        sizes = {filepath: _entry_length(meta) for filepath, meta in pak.items()}
+        sizes = _pak_sizes(pak_path)
     except OSError as error:
         raise PackUnverifiable(str(error)) from error
     except Exception as error:
@@ -273,20 +397,30 @@ def verify_pack(pak_path, source_dir):
     wrong_size = []
     leftovers = []
     checked = 0
-    for root, _, filenames in os.walk(source_dir):
-        for filename in filenames:
-            full_path = os.path.join(root, filename)
-            relative = os.path.relpath(full_path, source_dir).replace("\\", "/")
-            checked += 1
-            if filename.lower().endswith(VERIFY_JUNK_SUFFIXES):
-                leftovers.append(relative)
-            packed = sizes.get(relative)
-            if packed is None:
-                missing.append(relative)
-                continue
-            on_disk = os.path.getsize(full_path)
-            if packed != on_disk:
-                wrong_size.append(f"{relative} ({packed} != {on_disk})")
+    packed_from_disk = set()
+    for relative, size in _folder_entries(source_dir):
+        packed_from_disk.add(relative)
+        checked += 1
+        if relative.lower().endswith(VERIFY_JUNK_SUFFIXES):
+            leftovers.append(relative)
+        packed = sizes.get(relative)
+        if packed is None:
+            missing.append(relative)
+            continue
+        if packed != size:
+            wrong_size.append(f"{relative} ({packed} != {size})")
+
+    for path, template in usable_blanks(blanks).items():
+        if path in packed_from_disk:
+            continue
+        checked += 1
+        packed = sizes.get(path)
+        if packed is None:
+            missing.append(path)
+            continue
+        expected = os.path.getsize(template)
+        if packed != expected:
+            wrong_size.append(f"{path} ({packed} != {expected})")
 
     return checked, sorted(missing), sorted(wrong_size), sorted(leftovers)
 
@@ -311,11 +445,10 @@ def is_minify_pak(vpk_path):
     marker_files = ["minify_mods.json", "minify_vpk_mods.txt", "minify_version.txt"]
 
     try:
-        pak = vpk.open(vpk_path)
-        pak_files = set(pak)
+        entries = _pak_sizes(vpk_path)
     except Exception:
         return False
-    return not pak_files.isdisjoint(marker_files)
+    return any(marker in entries for marker in marker_files)
 
 
 def dump_metadata(target_dir, mod_name=None, vpk_mods=None, extra_lists=None):
