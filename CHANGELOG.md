@@ -5,6 +5,38 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.2] - 2026-12-20
+
+### Changed
+
+- The settings of a mod speak the interface's language. Fifty-three captions - "Remove
+  hero portraits", "Stretch video width", "Top bar scale" - were English and only English,
+  in an interface that ships Russian, Ukrainian, Spanish and Turkish. A mod now keeps its
+  own translation in its manifest (`"text_ru"` beside `"text"`), the window picks the one
+  that matches the interface, and English stays the fallback.
+
+### Added
+
+- Russian descriptions for `Custom Background Image` and `Custom Background Video`, which
+  shipped in English only, and for the settings captions of every mod that has them.
+
+### Fixed
+
+- The mods page of the site listed the two mods the app hides (`#DevTools`,
+  `#English Fix` - `"visual": false`) and hid `Random Tweaks`, which the app shows and
+  which has had a manifest, notes and seventeen settings for a while. The filter is now the
+  app's rule instead of a list someone edited by hand.
+- A mod without a `preview.jpg` left a card with a hole in it. Twelve mods are in that
+  position; the card now shows a tile with the mod's initial instead of nothing.
+
+### Tests
+
+- `tests/test_mod_content.py` guards the words rather than the code: every mod has a
+  description in English and in Russian, a `lang:ru` block that contains Russian, every
+  settings caption has a Russian label that is not a copy of the English one, the schema
+  carries the translations through to the window, and the site and the app agree about
+  which mods exist.
+
 ## [3.3.1] - 2026-12-19
 
 ### Fixed

@@ -24,8 +24,15 @@ function processMods(mods) {
     img.alt = `${mod} image`;
     img.style.objectFit = "cover";
     img.style.height = "140px";
+    // Twelve of the mods ship no preview. A card that loses its picture is a card that
+    // looks broken, so the picture is replaced with a tile carrying the mod's initial.
     img.onerror = function () {
-      this.style.display = "none";
+      this.remove();
+      const tile = document.createElement("div");
+      tile.className = "mod-card-tile";
+      tile.textContent = mod.replace(/[#&]/g, "").trim().charAt(0).toUpperCase();
+      tile.setAttribute("aria-hidden", "true");
+      card.prepend(tile);
     };
 
     const cardBody = document.createElement("div");
@@ -118,13 +125,11 @@ if (cachedData && now - cachedData.timestamp < 60000) {
         if (!data) return;
         if (Array.isArray(data)) {
           const mods = data
-            .filter(
-              (item) =>
-                item.type === "dir" &&
-                item.name !== "#base" &&
-                // Shipped scratch folder for user styling, not a mod of its own.
-                item.name !== "Random Tweaks",
-            )
+            // The same mods the app shows. The `#` folders are internal (`"visual":
+            // false` in their manifests) and were never in the list; `Random Tweaks` was
+            // left out back when it was only a scratch file, and it has had a manifest,
+            // notes and seventeen settings of its own for a while now.
+            .filter((item) => item.type === "dir" && !item.name.startsWith("#"))
             .map((item) => item.name);
 
           if (mods.length > 0) {

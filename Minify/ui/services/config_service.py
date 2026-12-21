@@ -168,6 +168,17 @@ class ConfigService:
             "default": default_val,
         }
 
+        # `text_ru` next to `text`: a mod's own label, in the mod's own language files
+        # rather than in the interface dictionary, where fifty checkbox captions would sit
+        # among the buttons. English stays in `text`, so an old client reads it as before.
+        translations = {
+            name[5:]: str(value).strip()
+            for name, value in item.items()
+            if re.fullmatch(r"text_[a-z]{2}", name) and isinstance(value, str) and value.strip()
+        }
+        if translations:
+            schema_entry["texts"] = translations
+
         info = item.get("info")
         if info:
             schema_entry["info"] = str(info)

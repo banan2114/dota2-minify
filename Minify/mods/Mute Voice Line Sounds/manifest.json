@@ -3,12 +3,14 @@
     {
       "key": "disable_all_hero_lines",
       "text": "Disable all hero lines",
+      "text_ru": "Отключить все реплики героев",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "mute_midway_of_madness_bosses",
       "text": "Mute Midway of Madness bosses",
+      "text_ru": "Заглушить боссов Midway of Madness",
       "type": "checkbox",
       "default": false
     }

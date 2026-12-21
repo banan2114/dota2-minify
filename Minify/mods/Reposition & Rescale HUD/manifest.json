@@ -3,48 +3,56 @@
     {
       "key": "top_bar_scale",
       "text": "Top bar scale",
+      "text_ru": "Масштаб верхней панели",
       "default": "75%",
       "type": "inputbox"
     },
     {
       "key": "time_of_day_scale",
       "text": "Time of day scale",
+      "text_ru": "Масштаб времени суток",
       "default": "125%",
       "type": "inputbox"
     },
     {
       "key": "time_of_day_bg_scale",
       "text": "Time of day background scale",
+      "text_ru": "Масштаб фона времени суток",
       "default": "125%",
       "type": "inputbox"
     },
     {
       "key": "lower_hud_minimap_scale",
       "text": "Lower HUD and minimap scale",
+      "text_ru": "Масштаб нижней панели и миникарты",
       "default": "90%",
       "type": "inputbox"
     },
     {
       "key": "lower_hud_minimap_margin_left",
       "text": "Lower HUD and minimap left margin",
+      "text_ru": "Отступ слева у нижней панели и миникарты",
       "default": "10%",
       "type": "inputbox"
     },
     {
       "key": "lower_hud_minimap_margin_right",
       "text": "Lower HUD and minimap right margin",
+      "text_ru": "Отступ справа у нижней панели и миникарты",
       "default": "10%",
       "type": "inputbox"
     },
     {
       "key": "spectator_toast_scale",
       "text": "Spectator toast scale",
+      "text_ru": "Масштаб уведомлений наблюдателя",
       "default": "75%",
       "type": "inputbox"
     },
     {
       "key": "center_with_stats_scale",
       "text": "Center with stats scale",
+      "text_ru": "Масштаб центральной панели со статистикой",
       "default": "85%",
       "type": "inputbox"
     }

@@ -283,3 +283,19 @@ h6 > a {
   justify-content: center;
   flex-wrap: wrap;
 }
+
+/*
+ * A mod without a preview.jpg: the card keeps its shape and shows the mod's initial
+ * instead of an image slot that is simply empty.
+ */
+.mod-card-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 140px;
+  font-size: 3rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(135deg, #2b3a55 0%, #43274a 100%);
+  user-select: none;
+}

@@ -3,102 +3,119 @@
     {
       "key": "remove_hero_portraits",
       "text": "Remove hero portraits",
+      "text_ru": "Убрать портреты героев",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_stat_filters",
       "text": "Remove stat filters from search",
+      "text_ru": "Убрать фильтры характеристик из поиска",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_dota_plus_ad",
       "text": "Remove Dota Plus stats banner",
+      "text_ru": "Убрать баннер статистики Dota Plus",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_play_backgrounds",
       "text": "Remove play button backgrounds and dashboard blur",
+      "text_ru": "Убрать фоны кнопки Play и размытие панели",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_ability_details",
       "text": "Remove ability detail elements",
+      "text_ru": "Убрать элементы деталей способностей",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_madstone_animations",
       "text": "Remove madstone animations",
+      "text_ru": "Убрать анимации мэдстоуна",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_tooltip_transitions",
       "text": "Remove tooltip transitions",
+      "text_ru": "Убрать анимации подсказок",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "remove_popup_dims_and_blurs",
       "text": "Remove popup dimming and blurring",
+      "text_ru": "Убрать затемнение и размытие всплывающих окон",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "expand_pregame",
       "text": "Expand pregame guide panel",
+      "text_ru": "Развернуть панель гайда перед игрой",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "unlist_friends_sections",
       "text": "Hide selected friends sections",
+      "text_ru": "Скрыть выбранные разделы друзей",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "change_item_action_colors",
       "text": "Change item action menu colors",
+      "text_ru": "Изменить цвета меню действий с предметами",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "shrink_shop_ui",
       "text": "Shrink shop UI and remove animation",
+      "text_ru": "Уменьшить магазин и убрать анимацию",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "hide_monster_hunter_overlay",
       "text": "Hide Monster Hunter hero overlay",
+      "text_ru": "Скрыть оверлей героя Monster Hunter",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "hide_hero_badge_model",
       "text": "Hide hero badge model",
+      "text_ru": "Скрыть модель значка героя",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "hide_secondary_ability_bar",
       "text": "Hide seasonal secondary ability bar",
+      "text_ru": "Скрыть сезонную панель вторичных способностей",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "hide_last_match_details",
       "text": "Hide last match details",
+      "text_ru": "Скрыть детали последнего матча",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "hide_event_containers",
       "text": "Hide event containers",
+      "text_ru": "Скрыть контейнеры событий",
       "type": "checkbox",
       "default": false
     }

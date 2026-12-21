@@ -3,12 +3,14 @@
     {
       "key": "disable_courier_particles",
       "text": "Disable courier particles",
+      "text_ru": "Отключить частицы курьера",
       "type": "checkbox",
       "default": true
     },
     {
       "key": "disable_event_particles",
       "text": "Disable event particles",
+      "text_ru": "Отключить частицы событий",
       "type": "checkbox",
       "default": false
     }

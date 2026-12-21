@@ -3,18 +3,21 @@
     {
       "key": "margin_between_heroes",
       "text": "Margin between heroes",
+      "text_ru": "Отступ между героями",
       "default": "4px",
       "type": "inputbox"
     },
     {
       "key": "remove_rightside_overflow",
       "text": "Remove right-side overflow",
+      "text_ru": "Убрать выход сетки за правый край",
       "default": true,
       "type": "checkbox"
     },
     {
       "key": "remove_similiar_heroes",
       "text": "Remove similar heroes",
+      "text_ru": "Убрать похожих героев",
       "default": true,
       "type": "checkbox"
     }

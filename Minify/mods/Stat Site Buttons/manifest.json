@@ -3,18 +3,21 @@
     {
       "key": "enable_web_buttons",
       "text": "Enable web buttons",
+      "text_ru": "Включить кнопки-ссылки на сайты",
       "type": "checkbox",
       "default": true
     },
     {
       "key": "enable_panorama_buttons",
       "text": "Enable Panorama buttons",
+      "text_ru": "Включить кнопки Panorama",
       "type": "checkbox",
       "default": false
     },
     {
       "key": "enable_guide_buttons",
       "text": "Enable guide buttons",
+      "text_ru": "Включить кнопки гайдов",
       "type": "checkbox",
       "default": true
     }
