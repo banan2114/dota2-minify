@@ -29,10 +29,6 @@ from core import (
     timing,
     utils,
 )
-from core.lazy import lazy
-
-# Waiting for Steam to close asks the process list; nothing else here does.
-psutil = lazy("psutil")
 
 from patch import (
     blacklist,
@@ -546,6 +542,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
 
                 if launch_needs_fix or prelaunch_needs_fix:
+                    import psutil  # local on purpose: only this check asks for it
+
                     steam_name = os.path.basename(steam.steam_executable_path)
                     steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
 

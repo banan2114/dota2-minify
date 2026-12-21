@@ -6,16 +6,14 @@ import stat
 import webbrowser
 
 from core import base, constants, fs, log, mods_shared, output
-from core.lazy import lazy
-
-# Asking the process list is a check, not startup work.
-psutil = lazy("psutil")
 
 workshop_installed = False
 workshop_required_methods = ["styling.css", "xml.json", "files_uncompiled", "remap.json"]
 
 
 def is_dota_running(text_tag, text_type):
+    import psutil  # local on purpose: a check, not startup work
+
     target = "dota2.exe" if base.is_win else "dota2"
     running = any(p.info.get("name") == target for p in psutil.process_iter(attrs=["name"]))
 
