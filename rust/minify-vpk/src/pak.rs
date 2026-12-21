@@ -795,7 +795,14 @@ impl PakBuilder {
                 offset = 0;
             }
             let archive = if chunk_size.is_some() { index } else { DIR };
-            records.push((name.as_str(), source, crc, archive, offset as u32, size as u32));
+            records.push((
+                name.as_str(),
+                source,
+                crc,
+                archive,
+                offset as u32,
+                size as u32,
+            ));
             offset += size;
         }
         let mut archive_sizes = BTreeMap::<u16, u64>::new();
