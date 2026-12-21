@@ -5,6 +5,21 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.4.5] - 2026-12-21
+
+### Changed
+
+- A run that does compile no longer hands the compiler the files already answered for. The
+  compiler scans its whole input before compiling anything, and in a one-mod change that
+  scan - over every mesh beside the restored models, every copy-through file and every
+  already-compiled file a mod shipped - was 1.6 s of a 6.9 s patch. Inert files now leave
+  the input with the restored sources of their folder, and copy-through files are put in
+  the output by the patch itself on every run, compiler or not. A shipped compiled file
+  whose source is still waiting to compile stays in the input, where which of the two wins
+  remains the compiler's call.
+- The rebuild check now runs before the game pak's file list is read, so a patch that
+  keeps the pak it already built does not pay for the listing either.
+
 ## [3.4.4] - 2026-12-21
 
 ### Changed

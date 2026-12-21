@@ -269,25 +269,6 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
         # crashed run must not leave a version stamp that hides stale contents next time.
         dota_version_changed = current_dota_version != cached_dota_version
 
-        # Reading the file list is the one expensive part of opening the game's pak, and
-        # the run walks that list several times. It is kept in the cache the blacklist
-        # lookups already read, and the archive itself is opened only if a file has to be
-        # read in Python - the assets come out of it through the native helper.
-        with timing.phase("game pak index"):
-            dota_pak_contents = vpk_utils.open_game_pak(
-                constants.dota_game_pak_path,
-                base.gamepakcontents_file_dir,
-                current_dota_version,
-            )
-        dota_extracts = []
-        core_extracts = []
-
-        if conditions.workshop_installed:
-            styling_dictionary = {}
-            xml_modifications = {}
-        replacer_source_extracts = []
-        replacer_targets = []
-
         if explicit_mods is None:
             dependency_checkbox_states = [mods_shared.get_state(cb) for cb in mods_shared.mods_with_order]
             dependencies_resolved = False
@@ -363,6 +344,25 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
             )
             _finish_success(script_mods)
             return
+        # Reading the file list is the one expensive part of opening the game's pak, and
+        # the run walks that list several times. It is kept in the cache the blacklist
+        # lookups already read, and the archive itself is opened only if a file has to be
+        # read in Python - the assets come out of it through the native helper.
+        with timing.phase("game pak index"):
+            dota_pak_contents = vpk_utils.open_game_pak(
+                constants.dota_game_pak_path,
+                base.gamepakcontents_file_dir,
+                current_dota_version,
+            )
+        dota_extracts = []
+        core_extracts = []
+
+        if conditions.workshop_installed:
+            styling_dictionary = {}
+            xml_modifications = {}
+        replacer_source_extracts = []
+        replacer_targets = []
+
         # ---------------------------------- PRE-BUILD ------------------------------- #
         # ------------------------- Dump Base VPK Mods (Layer 1) --------------------- #
         # ---------------------------------------------------------------------------- #
@@ -609,6 +609,15 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
                 # the input, and a key that changed because of that would never be found again.
                 sources = compile_cache.scan(constants.minify_dota_compile_input_path)
                 restored = compile_cache.restore(sources, constants.minify_dota_compile_output_path)
+                # The compiler scans its whole input before compiling anything, so a run
+                # with one changed source would still pay to look at every answered-for
+                # file beside it. Inert meshes of restored folders and copy-through files
+                # leave here, in this run too, not only on the ones that skip the compiler.
+                compile_cache.trim_input(
+                    sources,
+                    constants.minify_dota_compile_input_path,
+                    constants.minify_dota_compile_output_path,
+                )
                 remaining = compile_cache.pending(sources)
 
             if remaining:
@@ -620,14 +629,8 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
             else:
                 # Every source was compiled before, byte for byte: the compiler has nothing
                 # to do, and starting it would only rewrite what the cache just put back.
-                # What it would only have copied through - a file it passes unchanged, or an
-                # already-compiled one a mod shipped - is put in the output here instead.
-                with timing.phase("compiled cache"):
-                    compile_cache.copy_throughs(
-                        sources,
-                        constants.minify_dota_compile_input_path,
-                        constants.minify_dota_compile_output_path,
-                    )
+                # What it would only have copied through was put in the output by the trim
+                # above, alongside the restored answers.
                 output.add_text(
                     f"Nothing to compile: {restored} compiled file(s) restored from the cache.",
                     indent=True,
