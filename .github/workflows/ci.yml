@@ -100,7 +100,20 @@ jobs:
           exit 1
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        shell: bash
+        # Same reason as the formatting check below: the job log is only readable from the
+        # runner, so the lint lines are repeated as annotations the API hands back.
+        run: |
+          if cargo clippy --all-targets -- -D warnings > clippy.log 2>&1; then
+            exit 0
+          fi
+          grep -E "^(warning|error)" clippy.log | head -10 | while IFS= read -r line; do
+            echo "::error title=clippy::${line}"
+          done
+          grep -E "^[[:space:]]*-->" clippy.log | head -10 | while IFS= read -r line; do
+            echo "::error title=clippy-location::${line}"
+          done
+          exit 1
 
       - name: Run the crate tests
         shell: bash
