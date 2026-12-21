@@ -4,38 +4,26 @@
   // Community registry is not mirrored; both point at the upstream org repo
   var COMMUNITY_REGISTRY_BASE = "https://raw.githubusercontent.com/Dota-Modding-Community/community/main";
 
+  // One place, not a switching list: this line publishes from this repository, and a
+  // mirror of the project it came from would hand people a different build. The mechanism
+  // stays - `data-mirror` resolves through it, and the reachability check still tells the
+  // reader when the API cannot be reached - but there is nothing to switch to.
   var MIRRORS = {
     github: {
       name: "GitHub",
-      hostname: "egezenn.github.io",
-      siteBase: "https://egezenn.github.io/dota2-minify",
-      releases: "https://github.com/egezenn/dota2-minify/releases",
-      repo: "https://github.com/egezenn/dota2-minify",
-      wiki: "https://egezenn.github.io/dota2-minify/wiki",
+      hostname: "banan2114.github.io",
+      siteBase: "https://github.com/banan2114/dota2-minify",
+      releases: "https://github.com/banan2114/dota2-minify/releases",
+      repo: "https://github.com/banan2114/dota2-minify",
+      wiki: "https://github.com/banan2114/dota2-minify#readme",
       api: {
-        releases: "https://api.github.com/repos/egezenn/dota2-minify/releases",
-        contents: "https://api.github.com/repos/egezenn/dota2-minify/contents",
+        releases: "https://api.github.com/repos/banan2114/dota2-minify/releases",
+        contents: "https://api.github.com/repos/banan2114/dota2-minify/contents",
       },
       raw: {
-        base: "https://raw.githubusercontent.com/Egezenn/dota2-minify/main",
+        base: "https://raw.githubusercontent.com/banan2114/dota2-minify/main",
       },
-      ping: "https://api.github.com/repos/egezenn/dota2-minify",
-    },
-    codeberg: {
-      name: "Codeberg",
-      hostname: "egezenn.codeberg.page",
-      siteBase: "https://egezenn.codeberg.page/dota2-minify",
-      releases: "https://codeberg.org/egezenn/dota2-minify/releases",
-      repo: "https://codeberg.org/egezenn/dota2-minify",
-      wiki: "https://codeberg.org/egezenn/dota2-minify/wiki",
-      api: {
-        releases: "https://codeberg.org/api/v1/repos/egezenn/dota2-minify/releases",
-        contents: "https://codeberg.org/api/v1/repos/egezenn/dota2-minify/contents",
-      },
-      raw: {
-        base: "https://codeberg.org/egezenn/dota2-minify/raw/branch/main",
-      },
-      ping: "https://codeberg.org/api/v1/repos/egezenn/dota2-minify",
+      ping: "https://api.github.com/repos/banan2114/dota2-minify",
     },
   };
 

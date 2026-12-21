@@ -2,10 +2,6 @@
   import { t } from "../i18n";
   import { Bug, Folder, Hammer, HelpCircle, Power, Square } from "lucide-svelte";
   import ghIcon from "../../assets/github.svg";
-  import wikiIcon from "../../assets/wiki.ico";
-  import discordIcon from "../../assets/discord.svg";
-  import telegramIcon from "../../assets/telegram.png";
-  import bmcIcon from "../../assets/buymeacoffee.svg";
 
   export let activeTab: string;
   export let isPatching: boolean;
@@ -117,46 +113,6 @@
         aria-label="Releases"
       >
         <img src={ghIcon} alt="Releases" class="header-link-icon gh-icon" />
-      </button>
-
-      <button
-        type="button"
-        class="header-link-btn"
-        on:click={() => openExternal("https://github.com/egezenn/dota2-minify/wiki")}
-        title="GitHub Wiki"
-        aria-label="GitHub Wiki"
-      >
-        <img src={wikiIcon} alt="GitHub Wiki" class="header-link-icon" />
-      </button>
-
-      <button
-        type="button"
-        class="header-link-btn"
-        on:click={() => openExternal("https://discord.com/invite/9867CPv7cy")}
-        title="Discord"
-        aria-label="Discord"
-      >
-        <img src={discordIcon} alt="Discord" class="header-link-icon" />
-      </button>
-
-      <button
-        type="button"
-        class="header-link-btn"
-        on:click={() => openExternal("https://t.me/dota2minify")}
-        title="Telegram"
-        aria-label="Telegram"
-      >
-        <img src={telegramIcon} alt="Telegram" class="header-link-icon" />
-      </button>
-
-      <button
-        type="button"
-        class="header-link-btn"
-        on:click={() => openExternal("https://buymeacoffee.com/egezenn")}
-        title="Support the original author"
-        aria-label="Support the original author"
-      >
-        <img src={bmcIcon} alt="Support the original author" class="header-link-icon" />
       </button>
     </div>
 

@@ -5,6 +5,42 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.3.3] - 2026-12-21
+
+### Changed
+
+- The header of the app stops sending people somewhere else. Five buttons sat next to About
+  and the config folder - the wiki of the project this line came from, its Discord, its
+  Telegram, and its author's tip jar - so a reader of these builds clicked "GitHub" and
+  landed in a repository that had not built what they were using, and "Support the original
+  author" and paid someone they had never heard of. About, the config folder and this
+  repository's releases remain; where to report a bug is in the About window, taken from
+  the README, which is where credit and its links belong.
+- The update window, when it has no updater to hand a download to, opens this
+  repository's releases page instead of the site of the project it came from.
+
+### Removed
+
+- From the site: the Discord and Telegram of another community, its Codeberg mirror, its
+  wiki, its GitHub Sponsors and Buy Me a Coffee, its Weblate and its SignPath badges, and
+  the AUR package - `yay -S dota2-minify-bin` installs a build of the upstream line, not
+  this one. `Report an Issue`, `Past Releases` and `GitHub` point at this repository. The
+  D2PFX links stay: that plugin ships here.
+- The mirror switcher has one mirror now - this repository - instead of a second entry in
+  another author's account, and the deploy workflow no longer pushes the site into it.
+- The wiki's own navigation bar and the sentence in its FAQ about the only valid place to
+  download from now name this repository; the tutorial and front matter follow.
+- Four icon assets (`discord.svg`, `telegram.png`, `wiki.ico`, `buymeacoffee.svg`) and two
+  of the site's (`codeberg.png`, `telegram.png`), plus the CSS rules for the buttons they
+  belonged to.
+
+### Tests
+
+- `tests/test_interface_links.py` makes the list of external links something a person
+  decides: every address the interface or the site can open is on it, anything new fails the
+  build until it is added on purpose, nothing points back at the project this one came from,
+  and the site has exactly one mirror.
+
 ## [3.3.2] - 2026-12-20
 
 ### Changed

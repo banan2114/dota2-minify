@@ -143,45 +143,8 @@ h6 > a {
   padding-top: 1rem;
 }
 
-.icon-pink {
-  color: pink;
-}
-
-.icon-brown {
-  color: brown;
-}
-
-.btn-discord {
-  background-color: #7289da !important;
-}
-
-.btn-telegram {
-  background-color: #2ca5e0 !important;
-}
-
-.btn-telegram img {
-  height: 20px !important;
-}
-
-.btn-codeberg {
-  background-color: #2185d0 !important;
-}
-
-.btn-codeberg img {
-  height: 20px !important;
-}
-
 .btn-report {
   background-color: #880808 !important;
-}
-
-.btn-sponsors {
-  background-color: #db2777 !important;
-  color: white !important;
-}
-
-.btn-sponsors .icon-pink {
-  color: #fbcfe8 !important;
 }
 
 .btn-d2pfx {
@@ -196,27 +159,6 @@ h6 > a {
 .btn-d2pfx-discord {
   background-color: #b0cfea !important;
   color: black !important;
-}
-
-.btn-buymeacoffee,
-.btn-buymeacoffee:active,
-.btn-buymeacoffee:hover {
-  background-color: #c6c635 !important;
-  color: black !important;
-}
-
-.btn-weblate,
-.btn-weblate:active,
-.btn-weblate:hover {
-  background-color: #2eccaa !important;
-  color: white !important;
-}
-
-.btn-signpath,
-.btn-signpath:active,
-.btn-signpath:hover {
-  background-color: #00a3d5 !important;
-  color: white !important;
 }
 
 #mods-section,
