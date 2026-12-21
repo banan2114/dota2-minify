@@ -5,6 +5,20 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Changed
+
+- A warm patch no longer rebuilds what the resource compiler has already compiled. The compile
+  step hands `resourcecompiler` the whole staged tree every run and it recompiles every source
+  in it - about three seconds that usually have nothing new to do. What it makes of a source
+  depends only on that source's bytes, on the sources next to it that it names (a model reads
+  its `.dmx` meshes) and on the compiler itself, so the answers are now kept in
+  `cache/compiled`: a source whose bytes have not changed gets its compiled file back and is
+  taken out of the compiler's input, and the compiler is left only with what is actually new.
+  The cache is written last-manifest-last like the decompile cache, is capped at 3 GiB, and
+  `cache/decompiled` now uses the same shared machinery (`patch/file_cache.py`).
+
 ## [3.4.2] - 2026-12-21
 
 ### Fixed

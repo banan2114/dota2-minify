@@ -32,6 +32,7 @@ from core import (
 
 from patch import (
     blacklist,
+    compile_cache,
     decompile_cache,
     manifest_utils,
     pak_cache,
@@ -431,7 +432,6 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             # ---------------------------- CSS resourcecompile --------------------------- #
             # ---------------------------------------------------------------------------- #
             cancel.checkpoint()
-            output.add_text("&compiling_resource_terminal")
             steps.begin("compile")
             styles_by_file = {}
             for path, style in styling_dictionary.values():
@@ -450,8 +450,30 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                     dirs_exist_ok=True,
                 )
 
-            with timing.phase("resourcecompiler"):
-                helper.compile()
+            # What the compiler already made of an unchanged source is kept between runs:
+            # restoring it and taking that source out of the input is what lets a warm patch
+            # skip the compile instead of rebuilding the same files every time.
+            with timing.phase("compiled cache"):
+                compile_cache.prune()
+                # The snapshot is taken before anything is restored: a restored source leaves
+                # the input, and a key that changed because of that would never be found again.
+                sources = compile_cache.scan(constants.minify_dota_compile_input_path)
+                restored = compile_cache.restore(sources, constants.minify_dota_compile_output_path)
+                remaining = compile_cache.pending(constants.minify_dota_compile_input_path)
+
+            if remaining:
+                output.add_text("&compiling_resource_terminal")
+                with timing.phase("resourcecompiler"):
+                    helper.compile()
+                with timing.phase("compiled cache"):
+                    compile_cache.collect(sources, constants.minify_dota_compile_output_path)
+            else:
+                # Every source was compiled before, byte for byte: the compiler has nothing
+                # to do, and starting it would only rewrite what the cache just put back.
+                output.add_text(
+                    f"Nothing to compile: {restored} compiled file(s) restored from the cache.",
+                    indent=True,
+                )
         with timing.phase("post-recompile scripts"):
             helper.bulk_exec_script("after_recompile", mods=script_mods)
 
