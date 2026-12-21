@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -63,20 +63,45 @@ fn u32le(r: &mut impl Read) -> Result<u32> {
     Ok(u32::from_le_bytes(b))
 }
 
-fn string(r: &mut impl Read) -> Result<String> {
-    let mut bytes = Vec::new();
-    loop {
-        let mut b = [0];
-        r.read_exact(&mut b)?;
-        if b[0] == 0 {
-            break;
-        }
-        if bytes.len() >= 4096 {
+/// Reads the pak directory tree out of memory.
+///
+/// The game's archive carries a hundred thousand entries, and its tree was read a byte at
+/// a time through a buffered reader: every path string cost one `read_exact` per byte,
+/// which was most of what opening that archive spent its time on.
+struct TreeCursor<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl TreeCursor<'_> {
+    fn string(&mut self) -> Result<String> {
+        let found = self.bytes[self.at..].iter().position(|&byte| byte == 0);
+        let end = self.at + found.ok_or_else(|| invalid("truncated tree"))?;
+        if end - self.at > 4096 {
             return Err(invalid("tree string too long"));
         }
-        bytes.push(b[0]);
+        let text = std::str::from_utf8(&self.bytes[self.at..end])
+            .map_err(|_| invalid("tree string is not UTF-8"))?;
+        self.at = end + 1;
+        Ok(text.to_owned())
     }
-    String::from_utf8(bytes).map_err(|_| invalid("tree string is not UTF-8"))
+
+    fn take(&mut self, count: usize) -> Result<&[u8]> {
+        let end = self.at.checked_add(count).ok_or_else(|| invalid("truncated tree"))?;
+        let slice = self.bytes.get(self.at..end).ok_or_else(|| invalid("truncated tree"))?;
+        self.at = end;
+        Ok(slice)
+    }
+
+    fn u16le(&mut self) -> Result<u16> {
+        let bytes = self.take(2)?;
+        Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn u32le(&mut self) -> Result<u32> {
+        let bytes = self.take(4)?;
+        Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -143,34 +168,34 @@ impl Pak {
             return Err(invalid("truncated tree"));
         }
         let data_size = data_size.unwrap_or(file_len - data_start);
-        let mut tree = BufReader::new((&mut file).take(tree_size));
+        let mut buffer = vec![0; tree_size as usize];
+        file.read_exact(&mut buffer)?;
+        let mut tree = TreeCursor { bytes: &buffer, at: 0 };
         let mut entries = Vec::new();
-        let mut names = BTreeSet::new();
         loop {
-            let ext = string(&mut tree)?;
+            let ext = tree.string()?;
             if ext.is_empty() {
                 break;
             }
             loop {
-                let dir = string(&mut tree)?;
+                let dir = tree.string()?;
                 if dir.is_empty() {
                     break;
                 }
                 loop {
-                    let name = string(&mut tree)?;
+                    let name = tree.string()?;
                     if name.is_empty() {
                         break;
                     }
-                    let crc32 = u32le(&mut tree)?;
-                    let preload = u16le(&mut tree)?;
-                    let archive_index = u16le(&mut tree)?;
-                    let offset = u32le(&mut tree)?;
-                    let length = u32le(&mut tree)?;
-                    if u16le(&mut tree)? != 0xffff {
+                    let crc32 = tree.u32le()?;
+                    let preload = tree.u16le()?;
+                    let archive_index = tree.u16le()?;
+                    let offset = tree.u32le()?;
+                    let length = tree.u32le()?;
+                    if tree.u16le()? != 0xffff {
                         return Err(invalid("bad entry terminator"));
                     }
-                    let mut preload_data = vec![0; usize::from(preload)];
-                    tree.read_exact(&mut preload_data)?;
+                    let preload_data = tree.take(usize::from(preload))?.to_vec();
                     let filename = if ext == " " {
                         name
                     } else {
@@ -181,9 +206,6 @@ impl Pak {
                     } else {
                         format!("{dir}/{filename}")
                     };
-                    if !names.insert(path.clone()) {
-                        return Err(invalid("duplicate entry"));
-                    }
                     if archive_index == DIR && u64::from(offset) + u64::from(length) > data_size {
                         return Err(invalid("entry exceeds data section"));
                     }
@@ -199,11 +221,16 @@ impl Pak {
                 }
             }
         }
-        let remaining = tree.get_ref().limit() + tree.buffer().len() as u64;
-        if remaining != 0 {
+        if tree.at != buffer.len() {
             return Err(invalid("unexpected bytes after tree"));
         }
-        drop(tree);
+        // Duplicates are hunted in a sorted copy of the references afterwards, rather than
+        // cloning every path into a set while parsing.
+        let mut paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+        paths.sort_unstable();
+        if paths.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(invalid("duplicate entry"));
+        }
         Ok(Self {
             path,
             version,
@@ -261,6 +288,15 @@ impl Pak {
     }
 
     fn copy_entry(&self, entry: &Entry, writer: &mut impl Write) -> Result<()> {
+        self.copy_entry_cached(entry, writer, &mut None)
+    }
+
+    fn copy_entry_cached(
+        &self,
+        entry: &Entry,
+        writer: &mut impl Write,
+        handle: &mut Option<(PathBuf, File, u64)>,
+    ) -> Result<()> {
         let mut crc = Crc::new();
         writer.write_all(&entry.preload_data)?;
         crc.update(&entry.preload_data);
@@ -273,12 +309,22 @@ impl Pak {
                     u64::from(entry.offset),
                 )
             };
-            let mut file = File::open(path)?;
-            if start + u64::from(entry.length) > file.metadata()?.len() {
+            // Extracting a set opens the chunk an entry lives in again and again: entries
+            // run together by folder, so they usually share one. The last handle is kept
+            // and only its position moves.
+            if !matches!(handle, Some((cached, _, _)) if cached == &path) {
+                let file = File::open(&path)?;
+                let len = file.metadata()?.len();
+                *handle = Some((path, file, len));
+            }
+            let Some((_, file, len)) = handle.as_mut() else {
+                return Err(invalid("missing chunk handle"));
+            };
+            if start + u64::from(entry.length) > *len {
                 return Err(invalid("entry exceeds archive file"));
             }
             file.seek(SeekFrom::Start(start))?;
-            copy_crc(&mut file, writer, u64::from(entry.length), &mut crc)?;
+            copy_crc(file, writer, u64::from(entry.length), &mut crc)?;
         }
         if crc.finish() != entry.crc32 {
             return Err(invalid("entry CRC mismatch"));
@@ -324,12 +370,18 @@ impl Pak {
         fs::create_dir_all(target.as_ref())?;
         let root = fs::canonicalize(target.as_ref())?;
         let mut count = 0;
+        // Every folder an extraction creates is checked the way the loop below always
+        // checked it - created, not a symlink, still inside the target - but only once,
+        // however many entries live in it. Resolving the same folders for every file in a
+        // dump was a visible part of unpacking the game's archive.
+        let mut checked: HashSet<PathBuf> = HashSet::new();
+        let mut handle: Option<(PathBuf, File, u64)> = None;
         for entry in self.entries.iter().filter(|e| filter(&e.path)) {
             let mut parts = entry.path.split('/').peekable();
             let mut dest = root.clone();
             while let Some(part) = parts.next() {
                 dest.push(part);
-                if parts.peek().is_some() {
+                if parts.peek().is_some() && !checked.contains(&dest) {
                     match fs::create_dir(&dest) {
                         Ok(()) => (),
                         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),
@@ -342,6 +394,7 @@ impl Pak {
                     if !fs::canonicalize(&dest)?.starts_with(&root) {
                         return Err(invalid("extraction escaped target"));
                     }
+                    checked.insert(dest.clone());
                 }
             }
             let exists = match fs::symlink_metadata(&dest) {
@@ -370,7 +423,7 @@ impl Pak {
                     .open(&dest)?;
                 (dest.clone(), file)
             };
-            let result = self.copy_entry(entry, &mut file).and_then(|()| {
+            let result = self.copy_entry_cached(entry, &mut file, &mut handle).and_then(|()| {
                 file.flush()?;
                 Ok(())
             });
@@ -532,10 +585,10 @@ fn validate_path(path: &str) -> Result<()> {
 }
 
 struct Crc(u32);
-const CRC_TABLE: [u32; 256] = crc_table();
+const CRC_TABLES: [[u32; 256]; 8] = crc_tables();
 
-const fn crc_table() -> [u32; 256] {
-    let mut table = [0; 256];
+const fn crc_tables() -> [[u32; 256]; 8] {
+    let mut tables = [[0; 256]; 8];
     let mut i = 0;
     while i < 256 {
         let mut value = i as u32;
@@ -544,19 +597,48 @@ const fn crc_table() -> [u32; 256] {
             value = (value >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(value & 1));
             bit += 1;
         }
-        table[i] = value;
+        tables[0][i] = value;
         i += 1;
     }
-    table
+    // Derived only once the first table is whole: each row reads entries of it by value,
+    // and a half-filled table would silently derive the rest from zeroes.
+    let mut n = 1;
+    while n < 8 {
+        let mut i = 0;
+        while i < 256 {
+            let previous = tables[n - 1][i];
+            tables[n][i] = (previous >> 8) ^ tables[0][(previous & 0xff) as usize];
+            i += 1;
+        }
+        n += 1;
+    }
+    tables
 }
 
 impl Crc {
     fn new() -> Self {
         Self(!0)
     }
-    fn update(&mut self, data: &[u8]) {
+    fn update(&mut self, mut data: &[u8]) {
+        // Slicing by eight: eight bytes at a time through eight tables. A build is
+        // hundreds of megabytes and its checksum is computed over every byte of it
+        // twice - once ahead across the cores, once as the data is written - so the
+        // one-byte table loop was a visible part of packing a patch.
+        while data.len() >= 8 {
+            let low = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) ^ self.0;
+            let high = u32::from_le_bytes([data[4], data[5], data[6], data[7]]);
+            self.0 = CRC_TABLES[7][(low & 0xff) as usize]
+                ^ CRC_TABLES[6][((low >> 8) & 0xff) as usize]
+                ^ CRC_TABLES[5][((low >> 16) & 0xff) as usize]
+                ^ CRC_TABLES[4][(low >> 24) as usize]
+                ^ CRC_TABLES[3][(high & 0xff) as usize]
+                ^ CRC_TABLES[2][((high >> 8) & 0xff) as usize]
+                ^ CRC_TABLES[1][((high >> 16) & 0xff) as usize]
+                ^ CRC_TABLES[0][(high >> 24) as usize];
+            data = &data[8..];
+        }
         for &byte in data {
-            self.0 = (self.0 >> 8) ^ CRC_TABLE[((self.0 ^ u32::from(byte)) & 0xff) as usize];
+            self.0 = (self.0 >> 8) ^ CRC_TABLES[0][((self.0 ^ u32::from(byte)) & 0xff) as usize];
         }
     }
     fn finish(self) -> u32 {

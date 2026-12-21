@@ -1,5 +1,5 @@
 use minify_vpk::{Error, Pak, PakBuilder, Result};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
@@ -81,7 +81,9 @@ fn extract(path: &str, dir: &str, mut options: &[&str]) -> Result<()> {
     // and the same archive is then extracted from. Opening it twice read the whole index of
     // the game's pak twice, which was most of what a remap's unpack cost.
     let pak = Pak::open(path)?;
-    let available: BTreeSet<_> = pak.entries().map(|e| e.path.as_str()).collect();
+    // References into the archive, not a clone of every path in it: the game's pak
+    // has a hundred thousand, and they were copied just to ask after a handful.
+    let available: HashSet<&str> = pak.entries().map(|e| e.path.as_str()).collect();
     let missing: Vec<_> = only
         .difference(&available)
         .map(|name| json_string(name))

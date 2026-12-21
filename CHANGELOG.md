@@ -5,7 +5,25 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
-## [3.4.3] - 2026-12-21
+## [Unreleased]
+
+### Changed
+
+- A warm patch no longer starts `resourcecompiler` just to scan the files it makes nothing
+  of. Restoring a model's compiled file leaves its `.dmx` meshes in the compiler's input, and
+  the compiler was being launched every run to look at them and do nothing - about 1.5 s of
+  a 6.6 s warm patch. What a compile made of each source is now kept with the answer: a file
+  it only reads is marked inert for those exact bytes, and a file it copies through unchanged
+  is put in the output by the patch itself on the runs that skip the compiler, as is an
+  already-compiled file a mod shipped. Extensions the compiler is known to compile are never
+  marked - no output from one of those means a failed compile, and forgetting it would drop
+  the file from the pak.
+- The Rust helper opens the game pak's index from memory instead of a byte at a time, checks
+  an extraction's folders once however many files live in them, reuses the chunk file it is
+  reading, and checksums eight bytes at a time through eight tables instead of one. Opening
+  the game's hundred-thousand-entry index was most of a remap's unpack, and the checksum is
+  computed over every byte of a build twice.
+
 
 ### Changed
 

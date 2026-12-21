@@ -29,6 +29,51 @@ MAX_SOURCE_BYTES = 8 * 1024 * 1024
 # What one patch's worth of compiled sources may take on disk.
 MAX_CACHE_BYTES = 3 * 1024 * 1024 * 1024
 
+# Extensions the compiler turns into a compiled file of its own. A source with one of these
+# that produced nothing is a compile that went wrong, not a file the compiler ignores, so
+# it is never marked inert below: forgetting it would silently drop a model.
+COMPILES_EXTENSIONS = frozenset(
+    {
+        ".vmdl",
+        ".vmat",
+        ".vtex",
+        ".vpcf",
+        ".vdata",
+        ".vanim",
+        ".vanimgraph",
+        ".vsnd",
+        ".vxml",
+        ".vcss",
+        ".vjs",
+        ".vmap",
+        ".xml",
+        ".css",
+        ".js",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".tga",
+        ".bmp",
+        ".gif",
+        ".psd",
+        ".hdr",
+        ".exr",
+        ".wav",
+        ".mp3",
+        ".ogg",
+        ".bin",
+        ".kv",
+        ".kv3",
+    }
+)
+
+# The two notes a source can earn from a compile that made nothing of it: the compiler only
+# reads it (a model's .dmx meshes), or it copies it through unchanged. Either way the answer
+# is kept, because all a warm run would do with the file is start the compiler to learn it
+# again - a second and a half of scanning on the machine this was measured on.
+INERT = "inert"
+COPY_THROUGH = "copy-through"
+
 
 def rescomp_stamp() -> str:
     """Identifies the compiler a cached output came out of."""
@@ -113,35 +158,110 @@ def collect(sources, output_dir, stamp=None) -> int:
             # Restored from the cache on this run: its answer is already kept.
             continue
         produced = os.path.join(output_dir, relative + COMPILED_SUFFIX)
-        if not os.path.isfile(produced):
-            # The compiler made nothing of it: it is not a source it compiles, and next run
-            # it is handed over again, which costs nothing.
+        if os.path.isfile(produced):
+            data = _readable(path)
+            if data is None:
+                continue
+            key = _key(relative, companions, data, stamp)
+            if file_cache.has(ROOT, key):
+                continue
+            staging = os.path.join(base.cache_dir, "compile-staging", key)
+            try:
+                target = os.path.join(staging, relative + COMPILED_SUFFIX)
+                fs.create_dirs(os.path.dirname(target))
+                shutil.copy2(produced, target)
+                file_cache.store_tree(ROOT, key, staging)
+            except OSError:
+                continue
+            finally:
+                fs.remove_path(staging)
+            stored += 1
+            continue
+        # The compiler made nothing of this source. For most extensions that is exactly
+        # what it does with a file it only reads, and for a few it copies the file through
+        # unchanged instead; either answer is learned from this compile and kept, so the
+        # next run does not start the compiler just to scan the file again. An extension
+        # the compiler is known to compile is the exception: no output from one of those
+        # means something went wrong, and marking it would forget the source for good.
+        if os.path.splitext(path)[1].lower() in COMPILES_EXTENSIONS:
             continue
         data = _readable(path)
         if data is None:
             continue
         key = _key(relative, companions, data, stamp)
-        if file_cache.has(ROOT, key):
+        if file_cache.marked(ROOT, key, INERT) or file_cache.marked(ROOT, key, COPY_THROUGH):
             continue
-        staging = os.path.join(base.cache_dir, "compile-staging", key)
-        try:
-            target = os.path.join(staging, relative + COMPILED_SUFFIX)
-            fs.create_dirs(os.path.dirname(target))
-            shutil.copy2(produced, target)
-            file_cache.store_tree(ROOT, key, staging)
-        except OSError:
-            continue
-        finally:
-            fs.remove_path(staging)
-        stored += 1
+        if os.path.isfile(os.path.join(output_dir, relative)):
+            file_cache.mark(ROOT, key, COPY_THROUGH)
+        else:
+            file_cache.mark(ROOT, key, INERT)
     return stored
 
 
-def pending(input_dir) -> int:
-    """How many sources the compiler would still have something to do with."""
+def pending(sources, stamp=None) -> int:
+    """How many of the sources left in the input the compiler still has something to do with.
+
+    A restored source is no longer in the input and does not count. Neither does one a
+    previous compile made nothing of and copied nothing for (`INERT`), or copied through
+    (`COPY_THROUGH`): those bytes have had their answer, and starting the compiler to scan
+    them again is most of what a warm compile cost. A source too large to key counts, as
+    does anything never compiled: when in doubt the compiler is asked.
+    """
+    stamp = rescomp_stamp() if stamp is None else stamp
     count = 0
-    for _, _, names in os.walk(input_dir):
+    for path, (relative, companions) in sources.items():
+        if not os.path.isfile(path):
+            continue
+        data = _readable(path)
+        if data is None:
+            count += 1
+            continue
+        key = _key(relative, companions, data, stamp)
+        if file_cache.marked(ROOT, key, INERT) or file_cache.marked(ROOT, key, COPY_THROUGH):
+            continue
+        count += 1
+    return count
+
+
+def _copy_if_missing(path, output_dir, relative) -> bool:
+    destination = os.path.join(output_dir, relative)
+    if os.path.exists(destination):
+        return False
+    try:
+        fs.create_dirs(os.path.dirname(destination))
+        shutil.copy2(path, destination)
+    except OSError:
+        return False
+    return True
+
+
+def copy_throughs(sources, input_dir, output_dir, stamp=None) -> int:
+    """Puts back, without the compiler, what it would only have copied through unchanged.
+
+    For the run that skips the compiler: the files still in the input are ones it makes
+    nothing of, ones it copies through, and any already-compiled file a mod shipped. The
+    compiled files and the copy-throughs belong in the output beside the restored answers,
+    and are put there only where the output has nothing yet, so a restored answer always
+    wins over a shipped one.
+    """
+    stamp = rescomp_stamp() if stamp is None else stamp
+    copied = 0
+    for path, (relative, companions) in sources.items():
+        if not os.path.isfile(path):
+            continue
+        data = _readable(path)
+        if data is None:
+            continue
+        key = _key(relative, companions, data, stamp)
+        if not file_cache.marked(ROOT, key, COPY_THROUGH):
+            continue
+        if _copy_if_missing(path, output_dir, relative):
+            copied += 1
+    for folder, _, names in os.walk(input_dir):
         for name in names:
             if not name.endswith(COMPILED_SUFFIX):
-                count += 1
-    return count
+                continue
+            path = os.path.join(folder, name)
+            if _copy_if_missing(path, output_dir, os.path.relpath(path, input_dir)):
+                copied += 1
+    return copied

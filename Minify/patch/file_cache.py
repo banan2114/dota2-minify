@@ -80,6 +80,30 @@ def has(root: str, cache_key: str) -> bool:
     return bool(names) and all(os.path.isfile(os.path.join(folder, "files", name)) for name in names)
 
 
+def mark(root: str, cache_key: str, name: str) -> None:
+    """Leaves a named note in an entry folder: a result for this key was a known nothing.
+
+    Some answers are "the tool made nothing" - a source the resource compiler only reads
+    while compiling its neighbour, for instance. The note is a file of its own, replaced
+    atomically and written beside where a manifest would go, so `read_tree` ignores the
+    folder exactly as it ignores a half-written entry.
+    """
+    folder = _entry(root, cache_key)
+    temporary = os.path.join(folder, f".{name}.tmp-{os.getpid()}")
+    try:
+        fs.create_dirs(folder)
+        with utils.open_utf8(temporary, "w") as file:
+            file.write(name)
+        os.replace(temporary, os.path.join(folder, name))
+    except OSError:
+        pass
+
+
+def marked(root: str, cache_key: str, name: str) -> bool:
+    """Whether an earlier run left this note for this key."""
+    return os.path.isfile(os.path.join(_entry(root, cache_key), name))
+
+
 def read_tree(root: str, cache_key: str, target_dir: str) -> bool:
     """Puts a kept folder back into `target_dir`, if this exact result is cached."""
     folder = _entry(root, cache_key)
@@ -168,9 +192,12 @@ def prune(root: str, max_age_days: int = CACHE_DAYS, max_bytes: int | None = Non
 
     if max_bytes is None:
         return
-    kept = sum(_entry_size(entry) for _, entry in entries)
-    for _, entry in sorted(entries):
+    # Every entry is measured once, here: measuring again while evicting walked the
+    # whole cache a second time for however many entries had to go.
+    sized = [(modified, entry, _entry_size(entry)) for modified, entry in entries]
+    kept = sum(size for _, _, size in sized)
+    for _, entry, size in sorted(sized):
         if kept <= max_bytes:
             break
-        kept -= _entry_size(entry)
+        kept -= size
         shutil.rmtree(entry, ignore_errors=True)

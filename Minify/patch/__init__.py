@@ -463,7 +463,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 # the input, and a key that changed because of that would never be found again.
                 sources = compile_cache.scan(constants.minify_dota_compile_input_path)
                 restored = compile_cache.restore(sources, constants.minify_dota_compile_output_path)
-                remaining = compile_cache.pending(constants.minify_dota_compile_input_path)
+                remaining = compile_cache.pending(sources)
 
             if remaining:
                 output.add_text("&compiling_resource_terminal")
@@ -474,6 +474,14 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             else:
                 # Every source was compiled before, byte for byte: the compiler has nothing
                 # to do, and starting it would only rewrite what the cache just put back.
+                # What it would only have copied through - a file it passes unchanged, or an
+                # already-compiled one a mod shipped - is put in the output here instead.
+                with timing.phase("compiled cache"):
+                    compile_cache.copy_throughs(
+                        sources,
+                        constants.minify_dota_compile_input_path,
+                        constants.minify_dota_compile_output_path,
+                    )
                 output.add_text(
                     f"Nothing to compile: {restored} compiled file(s) restored from the cache.",
                     indent=True,

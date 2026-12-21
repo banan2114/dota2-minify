@@ -56,11 +56,12 @@ def test_a_compiled_source_is_not_compiled_again(tmp_path):
     second_input = stage(tmp_path / "content2", {"models/tree_a.vmdl": b"old/path.vmdl"})
     second_output = stage(tmp_path / "game2", {})
 
-    assert compile_cache.restore(compile_cache.scan(second_input), second_output) == 1
+    sources = compile_cache.scan(second_input)
+    assert compile_cache.restore(sources, second_output) == 1
     with open(os.path.join(second_output, "models", "tree_a.vmdl_c"), "rb") as handle:
         assert handle.read() == b"compiled:old/path.vmdl"
     assert not os.path.exists(os.path.join(second_input, "models", "tree_a.vmdl"))
-    assert compile_cache.pending(second_input) == 0
+    assert compile_cache.pending(sources) == 0
 
 
 def test_a_changed_source_is_compiled_again(tmp_path):
@@ -72,8 +73,9 @@ def test_a_changed_source_is_compiled_again(tmp_path):
     second_input = stage(tmp_path / "content2", {"models/tree_a.vmdl": b"version two"})
     second_output = stage(tmp_path / "game2", {})
 
-    assert compile_cache.restore(compile_cache.scan(second_input), second_output) == 0
-    assert compile_cache.pending(second_input) == 1
+    sources = compile_cache.scan(second_input)
+    assert compile_cache.restore(sources, second_output) == 0
+    assert compile_cache.pending(sources) == 1
 
 
 def test_a_model_is_compiled_again_when_the_meshes_beside_it_change(tmp_path):
@@ -181,8 +183,10 @@ def test_old_entries_are_pruned(tmp_path):
 def test_the_meshes_beside_a_model_stay_for_the_compiler(tmp_path):
     """Only sources whose compiled file was restored leave the input.
 
-    A `.dmx` produces nothing on its own, so it is handed to the compiler again - it costs a
-    scan, not a compile, and keeping it is what tells a model what to read.
+    A `.dmx` produces nothing on its own, so it stays in the input for the compiler to read
+    when a model beside it does need compiling - but once a compile has made nothing of it,
+    that answer is kept: a warm run restores the model and no longer starts the compiler
+    just to scan the mesh again, which is what most of a warm compile cost.
     """
     input_dir = stage(
         tmp_path / "content",
@@ -202,7 +206,72 @@ def test_the_meshes_beside_a_model_stay_for_the_compiler(tmp_path):
     )
     second_output = stage(tmp_path / "game2", {})
 
-    assert compile_cache.restore(compile_cache.scan(second_input), second_output) == 1
+    sources = compile_cache.scan(second_input)
+    assert compile_cache.restore(sources, second_output) == 1
     assert not os.path.exists(os.path.join(second_input, "models", "tree_a.vmdl"))
     assert os.path.exists(os.path.join(second_input, "models", "tree_a_model.dmx"))
-    assert compile_cache.pending(second_input) == 1
+    assert compile_cache.pending(sources) == 0
+
+
+def test_a_compilable_source_that_produced_nothing_is_not_forgotten(tmp_path):
+    """No output from a known compilable extension means a failed compile, not an inert file.
+
+    Marking it inert would take the source out of every later compile: the model would
+    silently stop reaching the pak.
+    """
+    input_dir = stage(tmp_path / "content", {"materials/tree_a.vmat": b"material"})
+    output_dir = stage(tmp_path / "game", {})
+
+    assert compile_cache.collect(compile_cache.scan(input_dir), output_dir) == 0
+
+    second_input = stage(tmp_path / "content2", {"materials/tree_a.vmat": b"material"})
+    assert compile_cache.pending(compile_cache.scan(second_input)) == 1
+
+
+def test_a_file_copied_through_is_put_back_without_the_compiler(tmp_path):
+    """The compiler passes some files unchanged; a warm run copies those itself."""
+    files = {"models/tree_a.vmdl": b"model", "data/notes.txt": b"plain text"}
+    input_dir = stage(tmp_path / "content", files)
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    # What the real compiler does with a file it does not compile but copies through.
+    os.makedirs(os.path.join(output_dir, "data"))
+    with open(os.path.join(output_dir, "data", "notes.txt"), "wb") as handle:
+        handle.write(b"plain text")
+
+    assert compile_cache.collect(compile_cache.scan(input_dir), output_dir) == 1
+
+    second_input = stage(tmp_path / "content2", files)
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 1
+    assert compile_cache.pending(sources) == 0
+    assert compile_cache.copy_throughs(sources, second_input, second_output) == 1
+    with open(os.path.join(second_output, "data", "notes.txt"), "rb") as handle:
+        assert handle.read() == b"plain text"
+
+
+def test_a_compiled_file_a_mod_shipped_is_copied_through(tmp_path):
+    """An already-compiled file in the input reaches the output even when nothing compiles."""
+    input_dir = stage(
+        tmp_path / "content",
+        {"models/tree_a.vmdl": b"model", "models/from_mod.vmdl_c": b"shipped by a mod"},
+    )
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model", "models/from_mod.vmdl_c": b"shipped by a mod"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 1
+    assert compile_cache.pending(sources) == 0
+    compile_cache.copy_throughs(sources, second_input, second_output)
+
+    with open(os.path.join(second_output, "models", "from_mod.vmdl_c"), "rb") as handle:
+        assert handle.read() == b"shipped by a mod"
