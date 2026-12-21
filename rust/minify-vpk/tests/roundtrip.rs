@@ -472,3 +472,45 @@ fn cli_extract_only_writes_the_named_entries() {
         .unwrap()
         .contains("missing entries"));
 }
+
+#[test]
+fn crc_matches_the_reference_on_long_inputs() {
+    // A bitwise CRC32 written out longhand. The writer checksums eight bytes at a time
+    // through eight tables, and the tables have to agree with this on data longer than
+    // one step - the short inputs above would not catch a misderived table.
+    fn slow_crc(data: &[u8]) -> u32 {
+        let mut crc = !0_u32;
+        for &byte in data {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ (0xedb88320 & 0u32.wrapping_sub(crc & 1));
+            }
+        }
+        !crc
+    }
+    let data: Vec<u8> = (0..4096_u32).map(|i| ((i * 31 + 7) % 251) as u8).collect();
+    let tmp = common::Temp::new();
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("blob.bin", &data).unwrap();
+    builder.add_bytes("names/blob.bin", &data[..100]).unwrap();
+    // Both writers: the unchunked one checksums ahead of the write, the chunked one
+    // streams the data out and patches the tree it reserved with what it computed.
+    for chunks in [None, Some(1024)] {
+        let name = if chunks.is_some() {
+            "blob_chunked_dir.vpk"
+        } else {
+            "blob_dir.vpk"
+        };
+        let path = tmp.0.join(name);
+        builder.write(&path, chunks).unwrap();
+        let pak = Pak::open(&path).unwrap();
+        pak.verify_self_hashes().unwrap();
+        let entry = pak.entries().find(|e| e.path == "blob.bin").unwrap();
+        assert_eq!(entry.crc32, slow_crc(&data));
+        let other = pak.entries().find(|e| e.path == "names/blob.bin").unwrap();
+        assert_eq!(other.crc32, slow_crc(&data[..100]));
+        let mut out = Vec::new();
+        pak.read_entry("blob.bin", &mut out).unwrap();
+        assert_eq!(out, data);
+    }
+}

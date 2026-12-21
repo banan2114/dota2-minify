@@ -5,6 +5,46 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [3.4.4] - 2026-12-21
+
+### Changed
+
+- A warm patch no longer starts `resourcecompiler` just to scan the files it makes nothing
+  of. Restoring a model's compiled file leaves its `.dmx` meshes in the compiler's input, and
+  the compiler was being launched every run to look at them and do nothing - about 1.5 s of
+  a 6.6 s warm patch. What a compile made of each source is now kept with the answer: a file
+  it only reads is marked inert for those exact bytes, and a file it copies through unchanged
+  is put in the output by the patch itself on the runs that skip the compiler, as is an
+  already-compiled file a mod shipped. Extensions the compiler is known to compile are never
+  marked - no output from one of those means a failed compile, and forgetting it would drop
+  the file from the pak.
+- The Rust helper opens the game pak's index from memory instead of a byte at a time, checks
+  an extraction's folders once however many files live in them, reuses the chunk file it is
+  reading, and checksums eight bytes at a time through eight tables instead of one. Opening
+  the game's hundred-thousand-entry index was most of a remap's unpack, and the checksum is
+  computed over every byte of a build twice.
+- A chunked pak is now written in one pass over its sources instead of two. The tree's size
+  and layout depend only on names and sizes, so the directory file reserves the tree, the
+  data streams into the chunk files with its checksum taken as it goes, and the tree is
+  patched in place afterwards. Sizes come from metadata; contents are read once. An
+  unchunked archive keeps the checksum pass ahead of the write, because its whole-file hash
+  covers the tree and the embedded data in file order and could not be patched in after.
+- The compiled cache's scan now reads each staged source once and hashes it, and the
+  neighbours a model names ride in its key by content rather than by size alone. Reading
+  every source again to restore, to count what was left and to collect was most of what the
+  `compiled cache` phase cost once the compiler itself was skipped, and a mesh rewritten at
+  the same length now recompiles its model instead of restoring the old mesh's answer.
+- A patch whose inputs are unchanged since the last successful one keeps the pak it already
+  built. The active mods and their settings, their folders' contents, the plugins and the
+  patcher's own code, the blank files, the tools' stamps and the game's version are
+  fingerprinted before anything is staged (`rebuild check` in the timing report); when the
+  digest matches the last clean patch's and every file of that pak family is still there at
+  the recorded size, the run ends there - the steam options and after-patch scripts still
+  run. The fingerprint is recorded only by a patch whose self-check passed, and dropped by
+  one whose did not. `--force-rebuild` on the command line, or the new advanced
+  `force_rebuild` setting, builds anyway. A mod script that reads files outside its own
+  folder is not fingerprinted: keep such a mod's inputs inside it, or force the rebuild.
+
 ## [3.4.3] - 2026-12-21
 
 ### Changed

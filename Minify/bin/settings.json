@@ -76,5 +76,13 @@
     "advanced": true,
     "type": "checkbox",
     "info": "&info_non_chunked_vpk"
+  },
+  {
+    "key": "force_rebuild",
+    "text": "&setting_force_rebuild",
+    "default": false,
+    "advanced": true,
+    "type": "checkbox",
+    "info": "&info_force_rebuild"
   }
 ]

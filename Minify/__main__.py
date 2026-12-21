@@ -116,13 +116,18 @@ def run_patch(
     mods_string: Optional[str] = typer.Option(
         None, "--mods-string", help='Compile only these comma-separated mods, e.g. "foo,bar". Doesn\'t eval conditions.'
     ),
+    force_rebuild: bool = typer.Option(
+        False,
+        "--force-rebuild",
+        help="Rebuild the pak even when nothing changed since the last successful patch.",
+    ),
 ):
     """Run a patch."""
     _apply_paths(config_path, mods_path)
     print("Starting patch process...")
     timing.reset()
     try:
-        patch.patcher(number=number, mods_string=mods_string)
+        patch.patcher(number=number, mods_string=mods_string, force_rebuild=force_rebuild)
     finally:
         for line in timing.write_report(os.path.join(base.logs_dir, "timings.log")):
             print(line)

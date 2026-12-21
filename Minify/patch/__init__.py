@@ -34,8 +34,10 @@ from patch import (
     blacklist,
     compile_cache,
     decompile_cache,
+    file_cache,
     manifest_utils,
     pak_cache,
+    rebuild_cache,
     util as patch_utils,
     remap_processor,
     replacer,
@@ -77,7 +79,120 @@ def _names_list(names, limit: int = vpk_utils.VERIFY_REPORT_LIMIT) -> str:
     return shown
 
 
-def patcher(number: int = 66, mods_string: Optional[str] = None):
+def _rebuild_fingerprint(number, explicit_mods, dota_version, mod_list, is_mod_active) -> str:
+    """Everything the pak on disk was built from, as one digest.
+
+    The active mods are settled the same way the mods loop settles them - the manifest's
+    `always` against the checkbox or the explicit list - and their settings ride along,
+    because a settings change rebuilds under the same folders. Between them they cover
+    what a patch reads: the mods' own trees, the plugins, this package and the core it
+    stages with, the blank files, and the stamps of the tools and archives.
+    """
+    active = []
+    settings = {}
+    for folder in mod_list:
+        mod_cfg = manifest_utils.get_mod(os.path.join(base.mods_dir, folder))
+        if is_mod_active(folder, mod_cfg.get("always", False)):
+            active.append(folder)
+            settings[folder] = config.get_mod(folder)
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    helper_binary = vpk_native.binary_path()
+    parts = {
+        "version": base.VERSION,
+        "dota_version": dota_version,
+        "workshop": conditions.workshop_installed,
+        "explicit_mods": sorted(set(explicit_mods)) if explicit_mods is not None else None,
+        "number": number,
+        "output_path": helper.output_path,
+        "non_chunked_vpk": bool(config.get("non_chunked_vpk")),
+        "opt_out_vpk_metadata": bool(config.get("opt_out_vpk_metadata")),
+        "active_mods": active,
+        "mod_settings": settings,
+        "tools": {
+            "resourcecompiler": compile_cache.rescomp_stamp(),
+            "source2viewer": decompile_cache.decompiler_stamp(),
+            "helper": file_cache.stamp(helper_binary) if helper_binary else "absent",
+            "game_pak": vpk_utils.pak_stamp(constants.dota_game_pak_path),
+            "core_pak": vpk_utils.pak_stamp(constants.dota_core_pak_path),
+        },
+    }
+    roots = [os.path.join(base.mods_dir, folder) for folder in active]
+    roots += [
+        here,
+        os.path.join(base.base_dir, "core"),
+        os.path.join(base.base_dir, "helper.py"),
+        os.path.join(base.base_dir, "conditions.py"),
+        base.plugins_dir,
+        base.blank_files_dir,
+    ]
+    return rebuild_cache.fingerprint(parts, roots)
+
+
+def _finish_success(script_mods) -> None:
+    """The tail of a good run: the steam options, the after-patch scripts, the report.
+
+    A run that kept the pak already on disk ends here too: what it skipped was building,
+    not the parts that leave the game the way the user configured it.
+    """
+    # handle language option automatically
+    with timing.phase("steam options"):
+        if config.get("fix_options"):
+            steam.fix_boot_language()
+            launch_needs_fix = bool(steam.fix_launch_options(check_only=True))
+            prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
+
+            if launch_needs_fix or prelaunch_needs_fix:
+                import psutil  # local on purpose: only this check asks for it
+
+                steam_name = os.path.basename(steam.steam_executable_path)
+                steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
+
+                if steam_running:
+                    if base.is_win:
+                        fs.open_thing(steam.steam_executable_path, "-exitsteam")
+                    else:
+                        subprocess.Popen(
+                            ["bash", "-c", "steam -exitsteam"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+
+                    steam_close_retries = 0
+                    while any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"])):
+                        if steam_close_retries >= 3:
+                            output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
+                            break
+                        output.add_text("&waiting_steam_to_close", indent=True)
+                        time.sleep(2)
+                        steam_close_retries += 1
+                    time.sleep(1)
+
+                launch_fixed = bool(steam.fix_launch_options())
+                prelaunch_added = steam.add_prelaunch_to_launch_options()
+
+                if steam_running and (launch_fixed or prelaunch_added or steam_close_retries < 3):
+                    if base.is_win:
+                        fs.open_thing(steam.steam_executable_path)
+                    else:
+                        subprocess.Popen(
+                            ["bash", "-c", "steam"],
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                        )
+
+    with timing.phase("post-patch scripts"):
+        helper.bulk_exec_script("after_patch", False, mods=script_mods)
+
+    output.add_separator()
+    output.add_text("&success_terminal", msg_type="success")
+    output.add_text("&launch_option", config.get_locale(), msg_type="warning")
+
+    if os.path.exists(base.log_warnings) and os.path.getsize(base.log_warnings) != 0:
+        output.add_text("&minify_encountered_errors_terminal", msg_type="warning")
+
+
+def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: bool = False):
     global dota_version_changed
 
     cancel.reset()
@@ -217,6 +332,37 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 output.add_text(f"{conflict_mod} -> {', '.join(active_conflicts)}", msg_type="error")
             return
         cancel.checkpoint()
+
+        # When nothing the pak is built from has changed since the last patch that passed
+        # its self-check, the pak on disk already is this run's answer: staging, compiling
+        # and packing it again would only arrive where it started. The fingerprint is the
+        # guessing part, so it is kept honest by hashing the trees themselves, and the kept
+        # pak is checked file by file against the sizes that patch recorded.
+        rebuild_digest = None
+        with timing.phase("rebuild check"):
+            try:
+                rebuild_digest = _rebuild_fingerprint(
+                    number, explicit_mods, current_dota_version, mod_list, is_mod_active
+                )
+            except Exception:
+                rebuild_digest = None
+            pak_path = os.path.join(helper.output_path, f"pak{number:02d}_dir.vpk")
+            unchanged = (
+                not force_rebuild
+                and not config.get("force_rebuild")
+                and rebuild_digest is not None
+                and rebuild_cache.matches(rebuild_digest, pak_path)
+            )
+        if unchanged:
+            output.add_text(
+                "Nothing has changed since the last successful patch: the pak already on "
+                "disk was built from exactly these mods, settings and game files, so it "
+                "was kept as it is. Pass --force-rebuild (or turn on the force rebuild "
+                "setting) to build it again anyway.",
+                indent=True,
+            )
+            _finish_success(script_mods)
+            return
         # ---------------------------------- PRE-BUILD ------------------------------- #
         # ------------------------- Dump Base VPK Mods (Layer 1) --------------------- #
         # ---------------------------------------------------------------------------- #
@@ -463,7 +609,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 # the input, and a key that changed because of that would never be found again.
                 sources = compile_cache.scan(constants.minify_dota_compile_input_path)
                 restored = compile_cache.restore(sources, constants.minify_dota_compile_output_path)
-                remaining = compile_cache.pending(constants.minify_dota_compile_input_path)
+                remaining = compile_cache.pending(sources)
 
             if remaining:
                 output.add_text("&compiling_resource_terminal")
@@ -474,6 +620,14 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
             else:
                 # Every source was compiled before, byte for byte: the compiler has nothing
                 # to do, and starting it would only rewrite what the cache just put back.
+                # What it would only have copied through - a file it passes unchanged, or an
+                # already-compiled one a mod shipped - is put in the output here instead.
+                with timing.phase("compiled cache"):
+                    compile_cache.copy_throughs(
+                        sources,
+                        constants.minify_dota_compile_input_path,
+                        constants.minify_dota_compile_output_path,
+                    )
                 output.add_text(
                     f"Nothing to compile: {restored} compiled file(s) restored from the cache.",
                     indent=True,
@@ -528,6 +682,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
         # wondering why nothing changed. Compare what was packed with what was staged.
         cancel.checkpoint()
         steps.begin("verify")
+        verify_clean = False
         with timing.phase("self-check"):
             try:
                 checked, missing, wrong_size, leftovers = vpk_utils.verify_pack(
@@ -538,6 +693,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 # is not evidence against the pak, so it stays and the run carries on.
                 output.add_text("&pak_verify_skipped", str(error), msg_type="warning")
             except RuntimeError as error:
+                rebuild_cache.invalidate()
                 vpk_utils.remove_pak_family(pak_path)
                 output.add_text("&pak_verify_broken", str(error), msg_type="error")
                 clean_build_dirs()
@@ -554,69 +710,24 @@ def patcher(number: int = 66, mods_string: Optional[str] = None):
                 output.add_text("&pak_verify_unmarked", msg_type="warning")
             if not (missing or wrong_size or leftovers):
                 output.add_text("&pak_verified", checked)
+                verify_clean = True
         steps.end("verify")
 
         # ---------------------------------- STEP 7 ---------------------------------- #
         # -------------------------- Clean paths and inform -------------------------- #
         # ---------------------------------------------------------------------------- #
 
+        # The fingerprint is kept only with a pak that passed its self-check. One that did
+        # not - or could not be checked - drops the old record instead, so the next run
+        # rebuilds rather than quietly keeping this one.
+        if verify_clean and rebuild_digest:
+            rebuild_cache.record(rebuild_digest, pak_path)
+        elif rebuild_digest:
+            rebuild_cache.invalidate()
+
         clean_build_dirs()
 
-        # handle language option automatically
-        with timing.phase("steam options"):
-            if config.get("fix_options"):
-                steam.fix_boot_language()
-                launch_needs_fix = bool(steam.fix_launch_options(check_only=True))
-                prelaunch_needs_fix = bool(steam.add_prelaunch_to_launch_options(check_only=True))
-
-                if launch_needs_fix or prelaunch_needs_fix:
-                    import psutil  # local on purpose: only this check asks for it
-
-                    steam_name = os.path.basename(steam.steam_executable_path)
-                    steam_running = any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"]))
-
-                    if steam_running:
-                        if base.is_win:
-                            fs.open_thing(steam.steam_executable_path, "-exitsteam")
-                        else:
-                            subprocess.Popen(
-                                ["bash", "-c", "steam -exitsteam"],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                            )
-
-                        steam_close_retries = 0
-                        while any(p.info.get("name") == steam_name for p in psutil.process_iter(attrs=["name"])):
-                            if steam_close_retries >= 3:
-                                output.add_text("&failed_steam_close", 3, msg_type="error", indent=True)
-                                break
-                            output.add_text("&waiting_steam_to_close", indent=True)
-                            time.sleep(2)
-                            steam_close_retries += 1
-                        time.sleep(1)
-
-                    launch_fixed = bool(steam.fix_launch_options())
-                    prelaunch_added = steam.add_prelaunch_to_launch_options()
-
-                    if steam_running and (launch_fixed or prelaunch_added or steam_close_retries < 3):
-                        if base.is_win:
-                            fs.open_thing(steam.steam_executable_path)
-                        else:
-                            subprocess.Popen(
-                                ["bash", "-c", "steam"],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                            )
-
-        with timing.phase("post-patch scripts"):
-            helper.bulk_exec_script("after_patch", False, mods=script_mods)
-
-        output.add_separator()
-        output.add_text("&success_terminal", msg_type="success")
-        output.add_text("&launch_option", config.get_locale(), msg_type="warning")
-
-        if os.path.exists(base.log_warnings) and os.path.getsize(base.log_warnings) != 0:
-            output.add_text("&minify_encountered_errors_terminal", msg_type="warning")
+        _finish_success(script_mods)
 
     # Ctrl+C from the command line means the same thing as the stop button.
     except (cancel.PatchCancelled, KeyboardInterrupt):
