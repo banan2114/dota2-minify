@@ -23,6 +23,18 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 - Trim the README to this fork's information and required source/license credit; remove the
   unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
 
+## [3.3.5] - 2026-12-21
+
+### Fixed
+
+- Keep nested phase timings under their parent instead of promoting them to top-level totals,
+  which had double-counted subphases and made measured time exceed wall-clock time.
+
+### Changed
+
+- Use `fnmatch.filter` to match wildcard remap targets while compiling and normalizing each
+  pattern once for the full pak listing.
+
 ## [3.3.4] - 2026-12-21
 
 ### Added

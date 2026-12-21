@@ -67,13 +67,12 @@ def process(remap_file: str, folder: str, dota_pak_contents, mod_cfg=None, mod_s
             continue
 
         with timing.phase("remap target matching"):
-            target_paths = []
             if any(c in target_pattern for c in ("*", "?", "[")):
-                for filepath in dota_pak_contents:
-                    if fnmatch.fnmatch(filepath, target_pattern):
-                        target_paths.append(filepath)
+                # filter compiles and normalizes the glob once, rather than calling
+                # fnmatch.fnmatch (including normcase) for every entry in the pak list.
+                target_paths = fnmatch.filter(dota_pak_contents, target_pattern)
             else:
-                target_paths.append(target_pattern)
+                target_paths = [target_pattern]
 
         if not target_paths:
             log.write_warning(f"No assets found matching '{target_pattern}' in remap.json for {folder}")
