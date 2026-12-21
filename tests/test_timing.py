@@ -109,7 +109,28 @@ def test_a_breakdown_without_its_parent_is_still_reported():
     assert not any(line.startswith("  ->") for line in report)
 
 
+def test_nested_breakdowns_are_rendered_under_their_parent_without_double_counting():
+    timing.reset()
+    timing.record("mods", 10.0)
+    timing.record("mod blacklist", 3.7, parent="mods")
+    timing.record("blacklist file writes", 3.6, parent="mod blacklist")
+    timing.record("mod remap", 5.7, parent="mods")
+    timing.record("remap target matching", 2.3, parent="mod remap")
+    timing.record("remap asset reads", 1.1, parent="mod remap")
+    timing.record("remap decompile", 2.3, parent="mod remap")
+
+    report = timing.as_report()
+
+    assert report[0].startswith("mods: 10.0s (100%, 1x)")
+    assert any(line.startswith("  -> mod blacklist: 3.7s") for line in report)
+    assert any(line.startswith("    -> blacklist file writes: 3.6s (97% of mod blacklist, 1x)") for line in report)
+    assert any(line.startswith("    -> remap target matching: 2.3s") for line in report)
+    assert not any(line.startswith("blacklist file writes:") for line in report)
+    assert "total measured: 10.0s" in report
+
+
 def test_the_report_names_the_time_it_did_not_measure():
+
     timing.reset()
     timing.record("vpk pack", 1.0)
     timing._started = time.perf_counter() - 4.0

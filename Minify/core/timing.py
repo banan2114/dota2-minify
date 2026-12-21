@@ -99,31 +99,58 @@ def as_report() -> list:
     if not _totals and not _children:
         return []
 
-    # A breakdown whose parent never made it into the report (an early return, a failed
-    # phase) is still worth showing, so it is promoted to a phase of its own.
+    # Render each phase once, nested beneath its measured parent. A child phase is also
+    # a parent for its own breakdown (for example, mods -> mod remap -> remap decompile),
+    # so flattening children whose parent is not a top-level total double-counts elapsed
+    # time and can make the report exceed wall-clock duration.
     totals = dict(_totals)
-    orphans = set()
+    counts = dict(_counts)
+    child_names = {name for children in _children.values() for name in children}
+
+    # Preserve useful data if a parent phase failed to record its own duration: promote
+    # its direct children, but only when that parent is genuinely unreachable in the tree.
     for parent, children in _children.items():
-        if parent in _totals:
+        if parent in _totals or parent in child_names:
             continue
-        orphans.add(parent)
+        parent_counts = _child_counts.get(parent, {})
         for name, seconds in children.items():
+            if name in _totals:
+                continue
             totals[name] = totals.get(name, 0.0) + seconds
+            counts[name] = counts.get(name, 0) + parent_counts.get(name, 1)
 
     total = sum(totals.values())
     lines = []
-    for name, seconds in sorted(totals.items(), key=lambda item: item[1], reverse=True):
-        share = (seconds / total * 100) if total else 0.0
-        lines.append(f"{name}: {seconds:.1f}s ({share:.0f}%, {_counts.get(name, 1)}x)")
-        if name in orphans:
-            continue
+
+    def append_phase(
+        name: str,
+        seconds: float,
+        share: float,
+        count: int,
+        depth: int,
+        ancestry: set[str],
+        parent_name: str | None = None,
+    ) -> None:
+        indent = "  " * depth
+        if parent_name:
+            lines.append(f"{indent}-> {name}: {seconds:.1f}s ({share:.0f}% of {parent_name}, {count}x)")
+        else:
+            lines.append(f"{name}: {seconds:.1f}s ({share:.0f}%, {count}x)")
+
+        if name in ancestry:
+            return
+        ancestry = ancestry | {name}
         children = _children.get(name, {})
+        child_counts = _child_counts.get(name, {})
         for child_name, child_seconds in sorted(children.items(), key=lambda item: item[1], reverse=True):
             child_share = (child_seconds / seconds * 100) if seconds else 0.0
-            counts = _child_counts.get(name, {})
-            lines.append(
-                f"  -> {child_name}: {child_seconds:.1f}s ({child_share:.0f}% of {name}, {counts.get(child_name, 1)}x)"
-            )
+            child_count = child_counts.get(child_name, 1)
+            append_phase(child_name, child_seconds, child_share, child_count, depth + 1, ancestry, name)
+
+    for name, seconds in sorted(totals.items(), key=lambda item: item[1], reverse=True):
+        share = (seconds / total * 100) if total else 0.0
+        append_phase(name, seconds, share, counts.get(name, 1), 0, set())
+
     if total:
         lines.append(f"total measured: {total:.1f}s")
     wall = wall_clock()

@@ -1,6 +1,6 @@
 import os
 
-from core import base, constants, log, utils
+from core import base, constants, log, timing, utils
 from patch import manifest_utils, pak_cache
 
 # Blanking is idempotent, and it is the most repeated work of a patch run: a directory rule
@@ -26,82 +26,87 @@ def reset() -> None:
 def pak_blanks() -> dict[str, str]:
     """What the pak has to carry in place of a file: pak path -> the blank file it holds.
 
-    A path a mod stages *after* the rule that hid it is not in here any more - see
-    `vpk_utils.pending_blanks`, which keeps the later file.
+    A path a mod stages *after* the rule that hid it is dropped by the packer in favour of
+    the file - see `vpk_utils.pack`, where the last writer wins.
     """
     return dict(_templates)
 
 
 def process(blacklist_txt, folder, blank_file_extensions, mod_cfg=None, mod_settings=None):
-    with utils.open_utf8(blacklist_txt) as file:
-        raw_lines = file.readlines()
+    with timing.phase("blacklist rules"):
+        with utils.open_utf8(blacklist_txt) as file:
+            raw_lines = file.readlines()
 
-    settings = manifest_utils.get_effective_settings(mod_cfg, mod_settings)
-    lines = manifest_utils.process_blacklist_lines(raw_lines, settings)
+        settings = manifest_utils.get_effective_settings(mod_cfg, mod_settings)
+        lines = manifest_utils.process_blacklist_lines(raw_lines, settings)
 
-    blacklist_data = []
-    blacklist_data_exclusions = set()
-    blank_exts = tuple(blank_file_extensions)
+        blacklist_data = []
+        blacklist_data_exclusions = set()
+        blank_exts = tuple(blank_file_extensions)
 
-    for index, line in enumerate(lines):
-        line = line.strip()
+        for index, line in enumerate(lines):
+            line = line.strip()
 
-        if not line or line.startswith("#"):
-            continue
+            if not line or line.startswith("#"):
+                continue
 
-        elif line.startswith((">>", "**")):
-            blacklist_data.extend(process_dir(index, line, folder))
+            elif line.startswith((">>", "**")):
+                blacklist_data.extend(process_dir(index, line, folder))
 
-        elif line.startswith("*-"):
-            blacklist_data_exclusions.update(process_dir(index, line, folder))
+            elif line.startswith("*-"):
+                blacklist_data_exclusions.update(process_dir(index, line, folder))
 
-        elif line.startswith("--"):
-            blacklist_data_exclusions.add(line[2:])
+            elif line.startswith("--"):
+                blacklist_data_exclusions.add(line[2:])
 
-        else:
-            if line.endswith(blank_exts):
-                blacklist_data.append(line)
             else:
-                log.write_warning(
-                    f"[Invalid Extension] '{line}' in 'mods/{folder}/blacklist.txt' [line: {index + 1}] does not end in one of the valid extensions -> {blank_file_extensions}"
-                )
+                if line.endswith(blank_exts):
+                    blacklist_data.append(line)
+                else:
+                    log.write_warning(
+                        f"[Invalid Extension] '{line}' in 'mods/{folder}/blacklist.txt' [line: {index + 1}] does not end in one of the valid extensions -> {blank_file_extensions}"
+                    )
 
-    blacklist_data = [item for item in blacklist_data if item not in blacklist_data_exclusions]
+        blacklist_data = [item for item in blacklist_data if item not in blacklist_data_exclusions]
 
-    pending = []
-    for line in blacklist_data:
-        line = line.strip()
-        if not line or line in _blanked:
-            continue
-        _blanked.add(line)
-        pending.append(line)
+    with timing.phase("blacklist deduplicate"):
+        pending = []
+        for line in blacklist_data:
+            line = line.strip()
+            if not line or line in _blanked:
+                continue
+            _blanked.add(line)
+            pending.append(line)
 
-    # One warning per extension, not one per file: a directory rule over a folder with an
-    # extension we ship no blank for would otherwise write the same line thousands of times.
-    missing: dict[str, str] = {}
-    for line in pending:
-        extension = os.path.splitext(line)[1]
-        if extension in missing:
-            continue
-        template = os.path.join(base.blank_files_dir, f"blank{extension}")
-        if os.path.isfile(template):
-            _templates[line] = template
-        else:
-            missing[extension] = line
+        # One warning per extension, not one per file: a directory rule over a folder with
+        # an extension we ship no blank for would otherwise write the same line again and
+        # again. Every entry of an extension shares one blank file, so this is a handful of
+        # checks no matter how many entries there are.
+        missing: dict[str, str] = {}
+        for line in pending:
+            extension = os.path.splitext(line)[1]
+            if extension in missing:
+                continue
+            template = os.path.join(base.blank_files_dir, f"blank{extension}")
+            if os.path.isfile(template):
+                _templates[line] = template
+            else:
+                missing[extension] = line
 
     for extension, line in missing.items():
         log.write_warning(
             f"[Invalid Extension] '{line}' in 'mods/{os.path.basename(folder)}/blacklist.txt' does not end in one of the valid extensions -> {blank_file_extensions}"
         )
 
-    for line in pending:
-        if line in _templates:
-            # A file a mod staged before this rule hid it is the one that would have been
-            # overwritten: drop it, so the blank entry is what the pak carries.
-            try:
-                os.remove(os.path.join(constants.minify_dota_compile_output_path, line))
-            except OSError:
-                pass
+    with timing.phase("blacklist unstage"):
+        for line in pending:
+            if line in _templates:
+                # A file a mod staged before this rule hid it is the one that would have
+                # been overwritten: drop it, so the blank entry is what the pak carries.
+                try:
+                    os.remove(os.path.join(constants.minify_dota_compile_output_path, line))
+                except OSError:
+                    pass
 
 
 def process_dir(index, line, folder):

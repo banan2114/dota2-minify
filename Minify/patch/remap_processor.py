@@ -1,6 +1,5 @@
 import fnmatch
 import os
-import re
 import subprocess
 
 try:
@@ -9,27 +8,12 @@ except ImportError:
     import json
 
 import conditions
-from core import base, constants, fs, log, output, parallel, utils
+from core import base, constants, fs, log, output, parallel, timing, utils
 from patch import manifest_utils, vpk_native
-
-# `fnmatch.fnmatch` normalizes case on Windows; matching the translated pattern does the
-# same job against a pattern compiled once instead of once per pak entry.
-_CASE_INSENSITIVE = os.name == "nt"
 
 # Where the helper unpacks the assets a remap targets before they are read. One patch at a
 # time owns it: it is emptied when a remap starts and when the last one is done with it.
 SCRATCH_DIR = os.path.join(base.cache_dir, "remap-scratch")
-
-
-def _compile_matcher(pattern: str):
-    """A compiled matcher for one pak path pattern."""
-    if _CASE_INSENSITIVE:
-        pattern = pattern.lower()
-    return re.compile(fnmatch.translate(pattern)).match
-
-
-def _match(matcher, filepath: str) -> bool:
-    return matcher(filepath.lower() if _CASE_INSENSITIVE else filepath) is not None
 
 
 def _unpack_targets(dota_pak_contents, paths) -> dict[str, str]:
@@ -117,14 +101,13 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
         if not redirect_map:
             continue
 
-        target_paths = []
-        if any(c in target_pattern for c in ("*", "?", "[")):
-            matcher = _compile_matcher(target_pattern)
-            for filepath in dota_pak_contents:
-                if _match(matcher, filepath):
-                    target_paths.append(filepath)
-        else:
-            target_paths.append(target_pattern)
+        with timing.phase("remap target matching"):
+            if any(c in target_pattern for c in ("*", "?", "[")):
+                # filter compiles and normalizes the glob once, rather than calling
+                # fnmatch.fnmatch (including normcase) for every entry in the pak list.
+                target_paths = fnmatch.filter(dota_pak_contents, target_pattern)
+            else:
+                target_paths = [target_pattern]
 
         if not target_paths:
             log.write_warning(f"No assets found matching '{target_pattern}' in remap.json for {folder}")
@@ -147,29 +130,31 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
         unpacked = _unpack_targets(dota_pak_contents, from_pak)
 
         jobs: list[tuple[str, bytes]] = []
-        for clean_path in clean_paths:
-            try:
-                dest_file = os.path.join(constants.minify_dota_compile_output_path, clean_path)
-                if os.path.exists(dest_file):
-                    with open(dest_file, "rb") as f:
-                        data = f.read()
-                elif clean_path in unpacked:
-                    with open(unpacked[clean_path], "rb") as f:
-                        data = f.read()
-                else:
-                    pakfile = dota_pak_contents.get_file(clean_path)
-                    if not pakfile:
-                        log.write_warning(f"Target asset '{clean_path}' not found in game VPK for {folder}")
+        encoded_sources = tuple(src.encode("utf-8") for src in redirect_map)
+        with timing.phase("remap asset reads"):
+            for clean_path in clean_paths:
+                try:
+                    dest_file = os.path.join(constants.minify_dota_compile_output_path, clean_path)
+                    if os.path.exists(dest_file):
+                        with open(dest_file, "rb") as f:
+                            data = f.read()
+                    elif clean_path in unpacked:
+                        with open(unpacked[clean_path], "rb") as f:
+                            data = f.read()
+                    else:
+                        pakfile = dota_pak_contents.get_file(clean_path)
+                        if not pakfile:
+                            log.write_warning(f"Target asset '{clean_path}' not found in game VPK for {folder}")
+                            continue
+                        data = pakfile.read()
+
+                    # Quick pre-check: only process if at least one redirect target is present
+                    if not any(src in data for src in encoded_sources):
                         continue
-                    data = pakfile.read()
 
-                # Quick pre-check: only process if at least one redirect target is present
-                if not any(src.encode("utf-8") in data for src in redirect_map.keys()):
-                    continue
-
-                jobs.append((clean_path, data))
-            except Exception as e:
-                log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
+                    jobs.append((clean_path, data))
+                except Exception as e:
+                    log.write_warning(f"Failed to process remap for '{clean_path}' in {folder}: {e}")
 
         def remap_one(job):
             clean_path, data = job
@@ -213,5 +198,7 @@ def _apply(remap_file: str, dota_pak_contents, folder: str, mod_cfg, mod_setting
 
         decompiles = [(path, data) for path, data in jobs if path.endswith("_c") and conditions.workshop_installed]
         if decompiles:
-            # Four at a time: these are whole programs, and the ones here are short-lived.
-            parallel.run_parallel(remap_one, decompiles, "Remap decompile", workers=4)
+            # Keep the pool at four until a real run shows that more subprocesses help:
+            # Source2Viewer jobs can compete for CPU and filesystem bandwidth.
+            with timing.phase("remap decompile"):
+                parallel.run_parallel(remap_one, decompiles, "Remap decompile", workers=4)

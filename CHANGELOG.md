@@ -5,7 +5,7 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
-## [Unreleased]
+## [3.3.7] - 2026-12-21
 
 ### Fixed
 
@@ -27,10 +27,44 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
   pak once instead of twice. The timing report a run writes to `logs/timings.log` also accounts
   for the parts it used to leave out (the build folders being deleted, the Steam launch options,
   the post-patch scripts and the game pak index), so a slow run points at what is slow.
+- The per-phase breakdown from 3.3.4-3.3.6 is kept and still nests under its parent: the blacklist
+  sub-phases now report rule handling and staging (there are no placeholder writes left to time),
+  and the remap sub-phases report target matching, asset reads and decompiles.
 - Replace inherited upstream contribution instructions with fork-specific setup, verification,
   and contributor-access guidance. `AGENTS.md` now contains agent workflow guidance separately.
 - Trim the README to this fork's information and required source/license credit; remove the
   unrelated upstream donation, contributor-roll, sponsor, and dependency-table sections.
+
+## [3.3.6] - 2026-12-21
+
+### Changed
+
+- Batch blacklist placeholder writes by output directory and pre-create each directory once,
+  reducing repeated path checks while keeping file writes parallel in small groups.
+
+## [3.3.5] - 2026-12-21
+
+### Fixed
+
+- Keep nested phase timings under their parent instead of promoting them to top-level totals,
+  which had double-counted subphases and made measured time exceed wall-clock time.
+
+### Changed
+
+- Use `fnmatch.filter` to match wildcard remap targets while compiling and normalizing each
+  pattern once for the full pak listing.
+
+## [3.3.4] - 2026-12-21
+
+### Added
+
+- Add detailed timing breakdowns within blacklist and remap processing so patch runs can
+  identify whether rule handling, file writes, asset reads, or Source2Viewer decompilation
+  is the remaining bottleneck.
+
+### Changed
+
+- Reuse pre-encoded remap source references while checking target assets.
 
 ## [3.3.3] - 2026-12-21
 
