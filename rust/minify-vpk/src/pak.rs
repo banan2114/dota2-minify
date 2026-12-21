@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
@@ -656,8 +656,8 @@ impl Crc {
 
 /// The checksum and size of every file, read once across the cores a machine has.
 ///
-/// The first pass over the files only reads them: the work in it is the checksum, and a
-/// byte-wise table CRC is slow enough on one core to be worth spreading out.
+/// The pass over the files only reads them: the work in it is the checksum, and the CRC
+/// over a whole build is slow enough on one core to be worth spreading out.
 fn checksums(files: &BTreeMap<String, Source>) -> Result<Vec<(u32, u64)>> {
     let sources: Vec<&Source> = files.values().collect();
     let mut sums = vec![(0_u32, 0_u64); sources.len()];
@@ -862,141 +862,133 @@ impl PakBuilder {
         if chunk_size == Some(0) {
             return Err(invalid("zero chunk size"));
         }
-        // Scan once for sizes and checksums, then stream again into the output.
-        let sums = checksums(&self.files)?;
-        let mut records = Vec::new();
-        let mut index = 0_u16;
-        let mut offset = 0_u64;
-        for ((name, source), (crc, size)) in self.files.iter().zip(sums) {
-            if size > u64::from(u32::MAX) {
-                return Err(invalid("file too large"));
-            }
-            let limit = chunk_size
-                .unwrap_or(u64::from(u32::MAX))
-                .min(u64::from(u32::MAX));
-            if offset != 0 && offset + size > limit {
-                if chunk_size.is_none() {
-                    return Err(invalid("data section too large"));
-                }
-                index = index
-                    .checked_add(1)
-                    .filter(|i| *i < DIR)
-                    .ok_or_else(|| invalid("too many chunks"))?;
-                offset = 0;
-            }
-            let archive = if chunk_size.is_some() { index } else { DIR };
-            records.push((
-                name.as_str(),
-                source,
-                crc,
-                archive,
-                offset as u32,
-                size as u32,
-            ));
-            offset += size;
-        }
-        let mut archive_sizes = BTreeMap::<u16, u64>::new();
-        for &(_, _, _, archive, offset, size) in &records {
-            if archive == DIR {
-                continue;
-            }
-            let end = u64::from(offset) + u64::from(size);
-            let total = archive_sizes.entry(archive).or_default();
-            *total = (*total).max(end);
-        }
-        let block_count: u64 = archive_sizes
-            .values()
-            .map(|size| size.div_ceil(HASH_BLOCK))
-            .sum();
-        let hash_size =
-            u32::try_from(block_count * 28).map_err(|_| invalid("chunk hash section too large"))?;
-        let mut tree = Vec::new();
-        type Record = (u32, u16, u32, u32);
-        let mut groups: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Record>>> = BTreeMap::new();
-        for &(name, _, crc, archive, offset, size) in &records {
-            let (dir, filename) = name.rsplit_once('/').unwrap_or((" ", name));
-            let (stem, ext) = filename
-                .rsplit_once('.')
-                .filter(|(s, e)| !s.is_empty() && !e.is_empty())
-                .unwrap_or((filename, " "));
-            groups
-                .entry(ext)
-                .or_default()
-                .entry(dir)
-                .or_default()
-                .insert(stem, (crc, archive, offset, size));
-        }
-        for (ext, dirs) in groups {
-            put_string(&mut tree, ext);
-            for (dir, files) in dirs {
-                put_string(&mut tree, dir);
-                for (name, (crc, archive, offset, size)) in files {
-                    put_string(&mut tree, name);
-                    tree.extend_from_slice(&crc.to_le_bytes());
-                    tree.extend_from_slice(&0_u16.to_le_bytes());
-                    tree.extend_from_slice(&archive.to_le_bytes());
-                    tree.extend_from_slice(&offset.to_le_bytes());
-                    tree.extend_from_slice(&size.to_le_bytes());
-                    tree.extend_from_slice(&0xffff_u16.to_le_bytes());
-                }
-                tree.push(0);
-            }
-            tree.push(0);
-        }
-        tree.push(0);
-        let tree_size = u32::try_from(tree.len()).map_err(|_| invalid("tree too large"))?;
-        let data_size = if chunk_size.is_none() {
-            offset as u32
+        // A chunked archive is written in a single pass over the sources. Its directory
+        // file carries no file data - the bytes live in the chunk files - so the tree can
+        // be left as a placeholder while the data streams out, and patched in place
+        // afterwards with the checksums the streaming computed. The tree's size and
+        // layout depend only on the names and sizes, which a metadata read gives without
+        // touching the contents. That saves the separate checksum pass, which read every
+        // source once before the write read it again.
+        //
+        // An unchunked archive embeds its data in the directory file after the tree, and
+        // the whole-file hash covers all of it in file order: the tree cannot be patched
+        // in afterwards without hashing the data a second time. Those keep the checksum
+        // pass ahead of the write, as before.
+        let chunked = chunk_size.is_some();
+        let (sizes, known_crcs): (Vec<u64>, Option<Vec<u32>>) = if chunked {
+            let sizes = self
+                .files
+                .values()
+                .map(source_size)
+                .collect::<Result<Vec<_>>>()?;
+            (sizes, None)
         } else {
-            0
+            let sums = checksums(&self.files)?;
+            let crcs = sums.iter().map(|(crc, _)| *crc).collect();
+            let sizes = sums.iter().map(|(_, size)| *size).collect();
+            (sizes, Some(crcs))
         };
+        let (records, hash_size, data_total) = plan(&self.files, &sizes, chunk_size)?;
+        let (mut tree, crc_at) = tree_template(&records)?;
+        let tree_size = u32::try_from(tree.len()).map_err(|_| invalid("tree too large"))?;
+        let data_size = if chunked { 0 } else { data_total as u32 };
         let mut created = Vec::new();
         let result = (|| -> Result<()> {
             let file = OpenOptions::new().write(true).create_new(true).open(path)?;
             created.push(path.to_path_buf());
+            let mut header = Vec::new();
+            for n in [MAGIC, 2, tree_size, data_size, hash_size, 48, 0] {
+                header.extend_from_slice(&n.to_le_bytes());
+            }
+            if chunked {
+                let mut dir = BufWriter::new(file);
+                dir.write_all(&header)?;
+                dir.write_all(&vec![0; tree.len()])?;
+                let mut chunk: Option<(u16, BufWriter<File>)> = None;
+                let mut hashes = BlockHashes::default();
+                let mut crcs = Vec::with_capacity(records.len());
+                for record in &records {
+                    hashes.start(record.archive);
+                    if chunk.as_ref().map(|(i, _)| *i) != Some(record.archive) {
+                        if let Some((_, mut old)) = chunk.take() {
+                            old.flush()?;
+                        }
+                        let name = chunk_path(path, record.archive)?;
+                        let file = OpenOptions::new().write(true).create_new(true).open(&name)?;
+                        created.push(name);
+                        chunk = Some((record.archive, BufWriter::new(file)));
+                    }
+                    let writer = &mut chunk
+                        .as_mut()
+                        .ok_or_else(|| invalid("missing chunk"))?
+                        .1;
+                    let mut reader = record.source.reader()?;
+                    let mut crc = Crc::new();
+                    let mut blocks = BlockWriter {
+                        writer,
+                        hashes: &mut hashes,
+                    };
+                    copy_crc(&mut reader, &mut blocks, u64::from(record.size), &mut crc)?;
+                    let mut extra = [0];
+                    if reader.read(&mut extra)? != 0 {
+                        return Err(invalid("source changed during build"));
+                    }
+                    crcs.push(crc.finish());
+                }
+                if let Some((_, mut file)) = chunk {
+                    file.flush()?;
+                }
+                hashes.finish_block();
+                if hashes.records.len() != hash_size as usize {
+                    return Err(invalid("chunk hash size mismatch"));
+                }
+                patch_tree_crcs(&mut tree, &crc_at, &records, &crcs);
+                // The placeholder becomes the real tree; the hash records and the self
+                // hashes follow it, exactly where they are written below. Nothing else
+                // is in this file: a chunked archive's data is in the chunk files.
+                dir.seek(SeekFrom::Start(28))?;
+                dir.write_all(&tree)?;
+                dir.seek(SeekFrom::End(0))?;
+                dir.write_all(&hashes.records)?;
+                let tree_hash = md5::digest(&tree);
+                let chunk_hash = md5::digest(&hashes.records);
+                dir.write_all(&tree_hash)?;
+                dir.write_all(&chunk_hash)?;
+                // The whole-file hash covers header, tree, hash records and the two self
+                // hashes - all of it in memory here, because the file data is elsewhere.
+                let mut whole = Md5::new();
+                whole.update(&header);
+                whole.update(&tree);
+                whole.update(&hashes.records);
+                whole.update(&tree_hash);
+                whole.update(&chunk_hash);
+                dir.write_all(&whole.finish())?;
+                dir.flush()?;
+                return Ok(());
+            }
+            let crcs = known_crcs.ok_or_else(|| invalid("missing checksums"))?;
+            patch_tree_crcs(&mut tree, &crc_at, &records, &crcs);
             let mut dir = HashWriter {
                 inner: BufWriter::new(file),
                 hash: Md5::new(),
             };
-            for n in [MAGIC, 2, tree_size, data_size, hash_size, 48, 0] {
-                dir.write_all(&n.to_le_bytes())?;
-            }
+            dir.write_all(&header)?;
             dir.write_all(&tree)?;
-            let mut chunk: Option<(u16, BufWriter<File>)> = None;
             let mut hashes = BlockHashes::default();
-            for (_, source, expected, archive, _, size) in records {
-                hashes.start(archive);
-                let writer: &mut dyn Write = if archive == DIR {
-                    &mut dir
-                } else {
-                    if chunk.as_ref().map(|(i, _)| *i) != Some(archive) {
-                        if let Some((_, mut old)) = chunk.take() {
-                            old.flush()?;
-                        }
-                        let name = chunk_path(path, archive)?;
-                        let file = OpenOptions::new()
-                            .write(true)
-                            .create_new(true)
-                            .open(&name)?;
-                        created.push(name);
-                        chunk = Some((archive, BufWriter::new(file)));
-                    }
-                    &mut chunk.as_mut().ok_or_else(|| invalid("missing chunk"))?.1
-                };
-                let mut reader = source.reader()?;
+            for (record, expected) in records.iter().zip(crcs.iter()) {
+                hashes.start(record.archive);
+                let writer: &mut dyn Write = &mut dir;
+                let mut reader = record.source.reader()?;
                 let mut crc = Crc::new();
                 let mut blocks = BlockWriter {
                     writer,
                     hashes: &mut hashes,
                 };
-                copy_crc(&mut reader, &mut blocks, u64::from(size), &mut crc)?;
+                copy_crc(&mut reader, &mut blocks, u64::from(record.size), &mut crc)?;
                 let mut extra = [0];
-                if reader.read(&mut extra)? != 0 || crc.finish() != expected {
+                if reader.read(&mut extra)? != 0 || crc.finish() != *expected {
                     return Err(invalid("source changed during build"));
                 }
-            }
-            if let Some((_, mut file)) = chunk {
-                file.flush()?;
             }
             hashes.finish_block();
             if hashes.records.len() != hash_size as usize {
@@ -1016,6 +1008,148 @@ impl PakBuilder {
             }
         }
         result
+    }
+
+}
+
+
+/// One entry as it will lie in the archive: where its bytes go, and how large they are.
+struct Planned<'a> {
+    name: &'a str,
+    source: &'a Source,
+    archive: u16,
+    offset: u32,
+    size: u32,
+}
+
+/// Lays the entries out into chunks by their sizes, and sizes the chunk hash section.
+///
+/// The layout is the same one the writer has always used: entries in name order, a new
+/// chunk when the next file would pass the limit - unless the chunk is empty, in which
+/// case an oversized file gets a chunk of its own rather than no chunk at all.
+fn plan<'a>(
+    files: &'a BTreeMap<String, Source>,
+    sizes: &[u64],
+    chunk_size: Option<u64>,
+) -> Result<(Vec<Planned<'a>>, u32, u64)> {
+    let mut records = Vec::with_capacity(files.len());
+    let mut index = 0_u16;
+    let mut offset = 0_u64;
+    for ((name, source), &size) in files.iter().zip(sizes) {
+        if size > u64::from(u32::MAX) {
+            return Err(invalid("file too large"));
+        }
+        let limit = chunk_size
+            .unwrap_or(u64::from(u32::MAX))
+            .min(u64::from(u32::MAX));
+        if offset != 0 && offset + size > limit {
+            if chunk_size.is_none() {
+                return Err(invalid("data section too large"));
+            }
+            index = index
+                .checked_add(1)
+                .filter(|i| *i < DIR)
+                .ok_or_else(|| invalid("too many chunks"))?;
+            offset = 0;
+        }
+        let archive = if chunk_size.is_some() { index } else { DIR };
+        records.push(Planned {
+            name,
+            source,
+            archive,
+            offset: offset as u32,
+            size: size as u32,
+        });
+        offset += size;
+    }
+    let mut archive_sizes = BTreeMap::<u16, u64>::new();
+    for record in &records {
+        if record.archive == DIR {
+            continue;
+        }
+        let end = u64::from(record.offset) + u64::from(record.size);
+        let total = archive_sizes.entry(record.archive).or_default();
+        *total = (*total).max(end);
+    }
+    let block_count: u64 = archive_sizes
+        .values()
+        .map(|size| size.div_ceil(HASH_BLOCK))
+        .sum();
+    let hash_size =
+        u32::try_from(block_count * 28).map_err(|_| invalid("chunk hash section too large"))?;
+    Ok((records, hash_size, offset))
+}
+
+/// The archive tree with its checksum fields still blank, and where each one lies.
+///
+/// Building it from the layout alone is what lets a chunked archive reserve the tree's
+/// space before any file has been read: the tree's size depends on the names only.
+fn tree_template(records: &[Planned]) -> Result<(Vec<u8>, HashMap<String, usize>)> {
+    type Record = (String, u16, u32, u32);
+    let mut groups: BTreeMap<&str, BTreeMap<&str, BTreeMap<&str, Record>>> = BTreeMap::new();
+    for record in records {
+        let (dir, filename) = record.name.rsplit_once('/').unwrap_or((" ", record.name));
+        let (stem, ext) = filename
+            .rsplit_once('.')
+            .filter(|(s, e)| !s.is_empty() && !e.is_empty())
+            .unwrap_or((filename, " "));
+        groups
+            .entry(ext)
+            .or_default()
+            .entry(dir)
+            .or_default()
+            .insert(
+                stem,
+                (
+                    record.name.to_owned(),
+                    record.archive,
+                    record.offset,
+                    record.size,
+                ),
+            );
+    }
+    let mut tree = Vec::new();
+    let mut crc_at = HashMap::new();
+    for (ext, dirs) in groups {
+        put_string(&mut tree, ext);
+        for (dir, files) in dirs {
+            put_string(&mut tree, dir);
+            for (name, (full, archive, offset, size)) in files {
+                put_string(&mut tree, name);
+                crc_at.insert(full, tree.len());
+                tree.extend_from_slice(&0_u32.to_le_bytes());
+                tree.extend_from_slice(&0_u16.to_le_bytes());
+                tree.extend_from_slice(&archive.to_le_bytes());
+                tree.extend_from_slice(&offset.to_le_bytes());
+                tree.extend_from_slice(&size.to_le_bytes());
+                tree.extend_from_slice(&0xffff_u16.to_le_bytes());
+            }
+            tree.push(0);
+        }
+        tree.push(0);
+    }
+    tree.push(0);
+    Ok((tree, crc_at))
+}
+
+/// Fills the checksum field of every tree entry from `crcs`, in layout order.
+fn patch_tree_crcs(
+    tree: &mut [u8],
+    crc_at: &HashMap<String, usize>,
+    records: &[Planned],
+    crcs: &[u32],
+) {
+    for (record, crc) in records.iter().zip(crcs) {
+        if let Some(&at) = crc_at.get(record.name) {
+            tree[at..at + 4].copy_from_slice(&crc.to_le_bytes());
+        }
+    }
+}
+
+fn source_size(source: &Source) -> Result<u64> {
+    match source {
+        Source::File(path) => Ok(fs::metadata(path)?.len()),
+        Source::Bytes(data) => Ok(data.len() as u64),
     }
 }
 

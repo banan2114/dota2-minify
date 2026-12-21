@@ -492,12 +492,25 @@ fn crc_matches_the_reference_on_long_inputs() {
     let tmp = common::Temp::new();
     let mut builder = PakBuilder::new();
     builder.add_bytes("blob.bin", &data).unwrap();
-    let path = tmp.0.join("blob_dir.vpk");
-    builder.write(&path, None).unwrap();
-    let pak = Pak::open(&path).unwrap();
-    let entry = pak.entries().next().unwrap();
-    assert_eq!(entry.crc32, slow_crc(&data));
-    let mut out = Vec::new();
-    pak.read_entry("blob.bin", &mut out).unwrap();
-    assert_eq!(out, data);
+    builder.add_bytes("names/blob.bin", &data[..100]).unwrap();
+    // Both writers: the unchunked one checksums ahead of the write, the chunked one
+    // streams the data out and patches the tree it reserved with what it computed.
+    for chunks in [None, Some(1024)] {
+        let name = if chunks.is_some() {
+            "blob_chunked_dir.vpk"
+        } else {
+            "blob_dir.vpk"
+        };
+        let path = tmp.0.join(name);
+        builder.write(&path, chunks).unwrap();
+        let pak = Pak::open(&path).unwrap();
+        pak.verify_self_hashes().unwrap();
+        let entry = pak.entries().find(|e| e.path == "blob.bin").unwrap();
+        assert_eq!(entry.crc32, slow_crc(&data));
+        let other = pak.entries().find(|e| e.path == "names/blob.bin").unwrap();
+        assert_eq!(other.crc32, slow_crc(&data[..100]));
+        let mut out = Vec::new();
+        pak.read_entry("blob.bin", &mut out).unwrap();
+        assert_eq!(out, data);
+    }
 }

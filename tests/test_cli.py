@@ -29,7 +29,7 @@ def test_patch_calls_patcher():
         result = runner.invoke(app, ["patch"])
 
     assert result.exit_code == 0
-    mock_patcher.assert_called_once_with(number=66, mods_string=None)
+    mock_patcher.assert_called_once_with(number=66, mods_string=None, force_rebuild=False)
 
 
 def test_patch_accepts_number():
@@ -37,7 +37,7 @@ def test_patch_accepts_number():
         result = runner.invoke(app, ["patch", "--number", "67"])
 
     assert result.exit_code == 0
-    mock_patcher.assert_called_once_with(number=67, mods_string=None)
+    mock_patcher.assert_called_once_with(number=67, mods_string=None, force_rebuild=False)
 
 
 def test_patch_accepts_mods_string():
@@ -45,7 +45,15 @@ def test_patch_accepts_mods_string():
         result = runner.invoke(app, ["patch", "--mods-string", "Dark Terrain,Stat Site Buttons"])
 
     assert result.exit_code == 0
-    mock_patcher.assert_called_once_with(number=66, mods_string="Dark Terrain,Stat Site Buttons")
+    mock_patcher.assert_called_once_with(number=66, mods_string="Dark Terrain,Stat Site Buttons", force_rebuild=False)
+
+
+def test_patch_accepts_force_rebuild():
+    with mock_patch.object(patch_mod, "patcher") as mock_patcher:
+        result = runner.invoke(app, ["patch", "--force-rebuild"])
+
+    assert result.exit_code == 0
+    mock_patcher.assert_called_once_with(number=66, mods_string=None, force_rebuild=True)
 
 
 def test_patch_rejects_invalid_number():

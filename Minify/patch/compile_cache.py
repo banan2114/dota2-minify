@@ -4,7 +4,9 @@ The compile step hands the compiler the whole staged tree every run, and the com
 every source in it - a few seconds of a warm patch that usually has nothing new to do. What it
 makes of a source depends only on that source's bytes, on the sources next to it that it names
 (a model reads its .dmx meshes) and on the compiler itself, so the answers are kept in
-`cache/compiled`.
+`cache/compiled`. The scan hashes every source once, and the neighbours ride in the key by
+content as well as name, so a mesh that changes under a model recompiles the model instead
+of restoring what the old mesh made of it.
 
 The compile step puts back the answers it recognises, removes those sources from the input,
 and hands the compiler only what is left. Every answer is an entry of its own, written last
@@ -12,6 +14,7 @@ like every other entry in the cache, so a run cancelled halfway costs nothing mo
 compiling again next time.
 """
 
+import hashlib
 import os
 import shutil
 
@@ -19,7 +22,7 @@ from core import base, constants, fs
 from patch import file_cache
 
 # Bump when the layout or the meaning of a key changes; old entries are then simply missed.
-CACHE_VERSION = "1"
+CACHE_VERSION = "2"
 ROOT = "compiled"
 # The suffix `resourcecompiler` adds to what it compiles: `models/a.vmdl` -> `models/a.vmdl_c`.
 COMPILED_SUFFIX = "_c"
@@ -84,15 +87,19 @@ def prune(max_age_days: int = file_cache.CACHE_DAYS) -> None:
     file_cache.prune(ROOT, max_age_days, MAX_CACHE_BYTES)
 
 
-def scan(input_dir) -> dict[str, tuple[str, str]]:
+def scan(input_dir) -> dict[str, tuple[str, str, str | None]]:
     """Every source in a staged tree, with what a compile of it depends on: the other sources
-    in its folder, by name and size.
+    in its folder, by name, size and content, and the source's own content digest.
 
     The snapshot is taken before anything is restored, because restoring takes sources out of
     the tree: a key that moved whenever a sibling was restored would never be found again on
     the next run.
+
+    Each source is read once, here. Reading it again in `restore`, `pending` and `collect`
+    measured half a second on a warm patch - most of what the compiled cache phase cost once
+    the compiler itself was skipped. A source too large to hash keeps a `None` digest and is
+    compiled every run, as before.
     """
-    sources: dict[str, tuple[str, str]] = {}
     folders: dict[str, list[str]] = {}
     for folder, _, names in os.walk(input_dir):
         for name in names:
@@ -102,31 +109,42 @@ def scan(input_dir) -> dict[str, tuple[str, str]]:
                 continue
             folders.setdefault(folder, []).append(os.path.join(folder, name))
 
+    sources: dict[str, tuple[str, str, str | None]] = {}
     for paths in folders.values():
+        described: dict[str, tuple[str, str | None]] = {}
         companions = []
         for path in paths:
+            relative = os.path.relpath(path, input_dir)
             try:
-                companions.append(f"{os.path.relpath(path, input_dir)}:{os.path.getsize(path)}")
+                size = os.path.getsize(path)
             except OSError:
-                continue
+                size, digest = 0, None
+            else:
+                digest = _digest(path, size)
+            described[path] = (relative, digest)
+            companions.append(f"{relative}:{size}:{digest if digest is not None else size}")
         joined = "\n".join(sorted(companions))
-        for path in paths:
-            sources[path] = (os.path.relpath(path, input_dir), joined)
+        for path, (relative, digest) in described.items():
+            sources[path] = (relative, joined, digest)
     return sources
 
 
-def _readable(path) -> bytes | None:
+def _digest(path, size) -> str | None:
+    """The content hash a source is keyed by, or `None` when it is not worth hashing."""
+    if size > MAX_SOURCE_BYTES:
+        return None
     try:
-        if os.path.getsize(path) > MAX_SOURCE_BYTES:
-            return None
+        digest = hashlib.sha256()
         with open(path, "rb") as file:
-            return file.read()
+            for block in iter(lambda: file.read(1024 * 1024), b""):
+                digest.update(block)
     except OSError:
         return None
+    return digest.hexdigest()
 
 
-def _key(relative: str, companions: str, data: bytes, stamp: str) -> str:
-    return file_cache.key(CACHE_VERSION, ROOT, relative, data, companions, stamp)
+def _key(relative: str, companions: str, digest: str, stamp: str) -> str:
+    return file_cache.key(CACHE_VERSION, ROOT, relative, digest, companions, stamp)
 
 
 def restore(sources, output_dir, stamp=None) -> int:
@@ -138,11 +156,11 @@ def restore(sources, output_dir, stamp=None) -> int:
     """
     stamp = rescomp_stamp() if stamp is None else stamp
     restored = 0
-    for path, (relative, companions) in sources.items():
-        data = _readable(path)
-        if data is None:
+    for path, (relative, companions, digest) in sources.items():
+        if digest is None:
             continue
-        if not file_cache.read_tree(ROOT, _key(relative, companions, data, stamp), output_dir):
+        key = _key(relative, companions, digest, stamp)
+        if not file_cache.read_tree(ROOT, key, output_dir):
             continue
         fs.remove_path(path)
         restored += 1
@@ -153,16 +171,15 @@ def collect(sources, output_dir, stamp=None) -> int:
     """Keeps what the compiler just made of each source it compiled, and returns how many."""
     stamp = rescomp_stamp() if stamp is None else stamp
     stored = 0
-    for path, (relative, companions) in sources.items():
+    for path, (relative, companions, digest) in sources.items():
         if not os.path.isfile(path):
             # Restored from the cache on this run: its answer is already kept.
             continue
         produced = os.path.join(output_dir, relative + COMPILED_SUFFIX)
         if os.path.isfile(produced):
-            data = _readable(path)
-            if data is None:
+            if digest is None:
                 continue
-            key = _key(relative, companions, data, stamp)
+            key = _key(relative, companions, digest, stamp)
             if file_cache.has(ROOT, key):
                 continue
             staging = os.path.join(base.cache_dir, "compile-staging", key)
@@ -185,10 +202,9 @@ def collect(sources, output_dir, stamp=None) -> int:
         # means something went wrong, and marking it would forget the source for good.
         if os.path.splitext(path)[1].lower() in COMPILES_EXTENSIONS:
             continue
-        data = _readable(path)
-        if data is None:
+        if digest is None:
             continue
-        key = _key(relative, companions, data, stamp)
+        key = _key(relative, companions, digest, stamp)
         if file_cache.marked(ROOT, key, INERT) or file_cache.marked(ROOT, key, COPY_THROUGH):
             continue
         if os.path.isfile(os.path.join(output_dir, relative)):
@@ -209,14 +225,13 @@ def pending(sources, stamp=None) -> int:
     """
     stamp = rescomp_stamp() if stamp is None else stamp
     count = 0
-    for path, (relative, companions) in sources.items():
+    for path, (relative, companions, digest) in sources.items():
         if not os.path.isfile(path):
             continue
-        data = _readable(path)
-        if data is None:
+        if digest is None:
             count += 1
             continue
-        key = _key(relative, companions, data, stamp)
+        key = _key(relative, companions, digest, stamp)
         if file_cache.marked(ROOT, key, INERT) or file_cache.marked(ROOT, key, COPY_THROUGH):
             continue
         count += 1
@@ -246,13 +261,12 @@ def copy_throughs(sources, input_dir, output_dir, stamp=None) -> int:
     """
     stamp = rescomp_stamp() if stamp is None else stamp
     copied = 0
-    for path, (relative, companions) in sources.items():
+    for path, (relative, companions, digest) in sources.items():
         if not os.path.isfile(path):
             continue
-        data = _readable(path)
-        if data is None:
+        if digest is None:
             continue
-        key = _key(relative, companions, data, stamp)
+        key = _key(relative, companions, digest, stamp)
         if not file_cache.marked(ROOT, key, COPY_THROUGH):
             continue
         if _copy_if_missing(path, output_dir, relative):

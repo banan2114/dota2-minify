@@ -275,3 +275,29 @@ def test_a_compiled_file_a_mod_shipped_is_copied_through(tmp_path):
 
     with open(os.path.join(second_output, "models", "from_mod.vmdl_c"), "rb") as handle:
         assert handle.read() == b"shipped by a mod"
+
+
+def test_a_model_is_compiled_again_when_a_mesh_changes_under_it(tmp_path):
+    """Companions ride in the key by content, not size alone.
+
+    A mesh rewritten at exactly the same length used to restore what the old mesh made of
+    the model. The scan hashes the neighbours now, so the model is compiled again.
+    """
+    input_dir = stage(
+        tmp_path / "content",
+        {"models/tree_a.vmdl": b"model", "models/tree_a_model.dmx": b"mesh-one"},
+    )
+    output_dir = stage(tmp_path / "game", {})
+    compile_it(input_dir, output_dir)
+    compile_cache.collect(compile_cache.scan(input_dir), output_dir)
+
+    second_input = stage(
+        tmp_path / "content2",
+        {"models/tree_a.vmdl": b"model", "models/tree_a_model.dmx": b"mesh-two"},
+    )
+    second_output = stage(tmp_path / "game2", {})
+
+    sources = compile_cache.scan(second_input)
+    assert compile_cache.restore(sources, second_output) == 0
+    # The model and the changed mesh itself: its inert note was for the old mesh's bytes.
+    assert compile_cache.pending(sources) == 2

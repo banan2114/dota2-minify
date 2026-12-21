@@ -23,7 +23,29 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
   reading, and checksums eight bytes at a time through eight tables instead of one. Opening
   the game's hundred-thousand-entry index was most of a remap's unpack, and the checksum is
   computed over every byte of a build twice.
+- A chunked pak is now written in one pass over its sources instead of two. The tree's size
+  and layout depend only on names and sizes, so the directory file reserves the tree, the
+  data streams into the chunk files with its checksum taken as it goes, and the tree is
+  patched in place afterwards. Sizes come from metadata; contents are read once. An
+  unchunked archive keeps the checksum pass ahead of the write, because its whole-file hash
+  covers the tree and the embedded data in file order and could not be patched in after.
+- The compiled cache's scan now reads each staged source once and hashes it, and the
+  neighbours a model names ride in its key by content rather than by size alone. Reading
+  every source again to restore, to count what was left and to collect was most of what the
+  `compiled cache` phase cost once the compiler itself was skipped, and a mesh rewritten at
+  the same length now recompiles its model instead of restoring the old mesh's answer.
+- A patch whose inputs are unchanged since the last successful one keeps the pak it already
+  built. The active mods and their settings, their folders' contents, the plugins and the
+  patcher's own code, the blank files, the tools' stamps and the game's version are
+  fingerprinted before anything is staged (`rebuild check` in the timing report); when the
+  digest matches the last clean patch's and every file of that pak family is still there at
+  the recorded size, the run ends there - the steam options and after-patch scripts still
+  run. The fingerprint is recorded only by a patch whose self-check passed, and dropped by
+  one whose did not. `--force-rebuild` on the command line, or the new advanced
+  `force_rebuild` setting, builds anyway. A mod script that reads files outside its own
+  folder is not fingerprinted: keep such a mod's inputs inside it, or force the rebuild.
 
+## [3.4.3] - 2026-12-21
 
 ### Changed
 

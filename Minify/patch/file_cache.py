@@ -143,13 +143,23 @@ def store_tree(root: str, cache_key: str, source_dir: str) -> None:
 
 
 def _entry_size(folder: str) -> int:
+    """What an entry takes on disk, measured in one scandir walk without path joins."""
     total = 0
-    for current, _, names in os.walk(folder):
-        for name in names:
-            try:
-                total += os.path.getsize(os.path.join(current, name))
-            except OSError:
-                continue
+    stack = [folder]
+    while stack:
+        try:
+            entries = os.scandir(stack.pop())
+        except OSError:
+            continue
+        with entries:
+            for entry in entries:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        stack.append(entry.path)
+                    else:
+                        total += entry.stat(follow_symlinks=False).st_size
+                except OSError:
+                    continue
     return total
 
 
