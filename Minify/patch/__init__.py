@@ -42,6 +42,7 @@ from patch import (
     styling,
     unins,  # noqa: F401  (reached as patch.unins by the interface and the uninstaller)
     validators,
+    vpk_native,
     vpk_utils,
     xml_utils,
 )
@@ -56,6 +57,9 @@ def clean_build_dirs():
     largest part of what the timing report could not account for.
     """
     with timing.phase("cleanup"):
+        # The helper kept for the run's VPK jobs goes with the folders it worked in. It ends
+        # on its own when this process does, even badly, but not before the exits are tidy.
+        vpk_native.close_daemon()
         fs.remove_path(
             constants.minify_dota_compile_input_path,
             constants.minify_dota_compile_output_path,

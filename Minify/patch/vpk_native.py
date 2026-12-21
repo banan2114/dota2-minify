@@ -5,8 +5,11 @@ the heavy parts and every caller keeps the pure Python code as a fallback: a mis
 older or broken binary must never stop a patch, it just makes it slower.
 """
 
+import atexit
 import os
+import queue
 import subprocess
+import threading
 import time
 
 from core import base, fs, log, timing, utils
@@ -17,6 +20,9 @@ EXTRACT_TIMING = "rust helper"
 PACK_TIMING = "rust helper"
 EXTRACT_PARENT = "vpk extract"
 PACK_PARENT = "vpk pack"
+# A job the helper has not answered within this is treated as lost, and the rest of the run
+# goes back to a process per job, which is what it did before there was a daemon.
+ANSWER_TIMEOUT = 1800
 
 
 def binary_path():
@@ -51,6 +57,168 @@ def _run(*args):
     return result
 
 
+class _Daemon:
+    """A helper process kept alive between the jobs of one run.
+
+    Starting the binary was most of what a small unpack cost on Windows, and a patch hands
+    the helper a dozen jobs: one per archive it unpacks. One process answers all of them. A
+    request is one line whose arguments are joined by tabs (a tab cannot be part of a path),
+    and an answer is `ok` or `err<TAB>message`.
+
+    The helper ends its loop when its standard input closes, which happens by itself if this
+    process exits - a crash included - so a daemon never outlives the run that started it and
+    never holds the binary a Minify update wants to replace.
+    """
+
+    def __init__(self, binary):
+        self.binary = binary
+        self.process = None
+        self.answers = queue.Queue()
+        self.broken = False
+        self.error = ""
+
+    def start(self) -> bool:
+        command = server_command(self.binary)
+        answers = queue.Queue()
+        try:
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                bufsize=1,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        except (OSError, subprocess.SubprocessError):
+            self.broken = True
+            return False
+        self.process = process
+        self.answers = answers
+        threading.Thread(target=self._collect, args=(process, answers), daemon=True).start()
+        return True
+
+    def _collect(self, process, answers):
+        """Moves answers from the helper into a queue, one line each, until it stops."""
+        try:
+            for line in process.stdout:
+                answers.put(line)
+        except (OSError, ValueError):
+            pass
+        answers.put(None)
+
+    def ask(self, args):
+        """True: done. False: the helper refused the job. None: this daemon is no use.
+
+        A refusal is the helper's own verdict - an entry that is not in the archive, a pak it
+        cannot read - and the caller falls back to the Python code exactly as it did when
+        every job was a process.
+        """
+        if self.broken or self.binary is None:
+            return None
+        if self.process is None and not self.start():
+            return None
+        if self.process.poll() is not None:
+            self.broken = True
+            return None
+        answers = self.answers
+        try:
+            self.process.stdin.write("\t".join(str(arg) for arg in args) + "\n")
+            self.process.stdin.flush()
+        except (OSError, ValueError):
+            self.stop()
+            return None
+        try:
+            answer = answers.get(timeout=ANSWER_TIMEOUT)
+        except queue.Empty:
+            self.error = "the helper did not answer"
+            self.stop()
+            return None
+        if answer is None:
+            self.stop()
+            return None
+        answer = answer.rstrip("\r\n")
+        if answer == "ok":
+            return True
+        if answer.startswith("err\t"):
+            self.error = answer[len("err\t") :]
+            return False
+        self.stop()
+        return None
+
+    def stop(self):
+        """Ends the process this daemon owns, if it is still running."""
+        self.broken = True
+        process, self.process = self.process, None
+        if process is None:
+            return
+        try:
+            if process.poll() is None:
+                process.kill()
+        except OSError:
+            pass
+        try:
+            process.wait(timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+_daemon: _Daemon | None = None
+_daemon_lock = threading.Lock()
+
+
+def server_command(binary):
+    """How a helper is started to serve jobs over its standard input."""
+    return [binary, "--server"]
+
+
+def daemon():
+    """The daemon for the binary in use, started on the first job it is asked for."""
+    global _daemon
+    binary = binary_path()
+    if binary is None:
+        return None
+    with _daemon_lock:
+        if _daemon is None or _daemon.binary != binary:
+            if _daemon is not None:
+                _daemon.stop()
+            _daemon = _Daemon(binary)
+        return _daemon
+
+
+def close_daemon():
+    """Ends the helper process this run kept for its VPK jobs."""
+    global _daemon
+    with _daemon_lock:
+        if _daemon is not None:
+            _daemon.stop()
+            _daemon = None
+
+
+atexit.register(close_daemon)
+
+
+def _job(args, timing_parent, timing_key):
+    """Runs one job, through the daemon when it answers. False means "do it in Python"."""
+    started = time.perf_counter()
+    running = daemon()
+    if running is not None:
+        outcome = running.ask(args)
+        if outcome is True:
+            timing.record(timing_key, time.perf_counter() - started, parent=timing_parent)
+            return True
+        if outcome is False:
+            reason = running.error.strip() or "no reason given"
+            log.write_warning(f"minify-vpk refused the job ({reason}), using the Python VPK code instead")
+            return False
+    if _run(*args) is None:
+        return False
+    timing.record(timing_key, time.perf_counter() - started, parent=timing_parent)
+    return True
+
+
 def extract(pak_path, target_dir, paths, force=False, timing_parent=EXTRACT_PARENT):
     """Extract the listed entries with the helper. False means "do it in Python".
 
@@ -64,11 +232,7 @@ def extract(pak_path, target_dir, paths, force=False, timing_parent=EXTRACT_PARE
         args += ["--only", str(path)]
     if force:
         args.append("--force")
-    started = time.perf_counter()
-    if _run(*args) is None:
-        return False
-    timing.record(EXTRACT_TIMING, time.perf_counter() - started, parent=timing_parent)
-    return True
+    return _job(args, timing_parent, EXTRACT_TIMING)
 
 
 def blank_list_path():
@@ -103,11 +267,7 @@ def pack(source_dir, output_vpk_dir_path, chunk_size, blanks=None):
             # The Python packer below builds the same entries and needs no list.
             log.write_warning(f"minify-vpk could not be handed the blank entries ({error}), using the Python VPK code")
             return False
-    started = time.perf_counter()
-    if _run(*args) is None:
-        return False
-    timing.record(PACK_TIMING, time.perf_counter() - started, parent=PACK_PARENT)
-    return True
+    return _job(args, PACK_PARENT, PACK_TIMING)
 
 
 def list_paths(pak_path):

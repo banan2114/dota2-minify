@@ -18,6 +18,17 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
   taken out of the compiler's input, and the compiler is left only with what is actually new.
   The cache is written last-manifest-last like the decompile cache, is capped at 3 GiB, and
   `cache/decompiled` now uses the same shared machinery (`patch/file_cache.py`).
+- The Rust helper is started once per run instead of once per job. A patch unpacks a dozen
+  archives for its plugins and packs one, and on Windows starting the binary cost more than
+  unpacking a small archive did. The helper now serves jobs over its standard input
+  (`minify-vpk --server`): a request is one line, an answer is `ok` or `err<TAB>message`, and
+  the loop ends when the pipe closes - which it does on its own if the patch exits, a crash
+  included, so no process is left holding the binary an update wants to replace. A helper that
+  cannot be started or stops answering falls back to one process per job, and a job it refuses
+  falls back to the Python code exactly as before.
+- The packer's checksum pass now reads the sources on every core instead of one. It is the
+  pass that only reads: a byte-wise CRC table over a whole build on a single thread was the
+  largest part of `vpk pack` that was not the write itself.
 
 ## [3.4.2] - 2026-12-21
 

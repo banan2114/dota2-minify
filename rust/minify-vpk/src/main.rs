@@ -158,13 +158,57 @@ fn create(dir: &str, path: &str, mut options: &[&str]) -> Result<()> {
     builder.write_with_force(path, chunk, force)
 }
 
+/// Serves jobs over standard input until the caller goes away.
+///
+/// A job per process was most of what a small unpack cost on Windows, and a patch hands the
+/// helper a dozen of them: one per archive it unpacks. Here a request is one line whose
+/// arguments are joined by tabs (which cannot appear in a path) and the answer is `ok` or
+/// `err<TAB>message`. The loop ends when standard input closes, which happens on its own
+/// when the patch exits - even if it crashes - so no orphan is left behind.
+fn serve() -> Result<()> {
+    let stdin = io::stdin();
+    let mut stdout = io::BufWriter::new(io::stdout().lock());
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if stdin.read_line(&mut line)? == 0 {
+            return Ok(());
+        }
+        let request = line.trim_end_matches(['\r', '\n']);
+        if request.is_empty() {
+            continue;
+        }
+        if request == "quit" {
+            return Ok(());
+        }
+        let args: Vec<&str> = request.split('\t').collect();
+        // One answer line per request, flushed before the next one is read: the caller waits
+        // for it and has no other way to tell that a job is done.
+        match run_args(&args) {
+            Ok(()) => writeln!(stdout, "ok")?,
+            Err(error) => {
+                let message = error.to_string().replace(['\r', '\n', '\t'], " ");
+                writeln!(stdout, "err\t{message}")?;
+            }
+        }
+        stdout.flush()?;
+    }
+}
+
 fn run() -> Result<()> {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|s| s.into_string().map_err(|_| invalid("non-UTF-8 argument")))
         .collect::<Result<_>>()?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    match args.as_slice() {
+    if args.len() == 1 && args[0] == "--server" {
+        return serve();
+    }
+    run_args(&args)
+}
+
+fn run_args(args: &[&str]) -> Result<()> {
+    match args {
         ["list", path] | ["list", path, "--json"] => {
             let pak = Pak::open(path)?;
             let mut out = io::BufWriter::new(io::stdout().lock());
@@ -186,7 +230,7 @@ fn run() -> Result<()> {
         }
         ["extract", path, dir, options @ ..] => extract(path, dir, options)?,
         ["create", dir, path, options @ ..] => create(dir, path, options)?,
-        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--only <path>]... [--force] | create <dir> <out.vpk> [--chunk-size <bytes>] [--blank-list <file>] [--force]")),
+        _ => return Err(invalid("usage: minify-vpk list <pak> [--json] | extract <pak> <dir> [--only <path>]... [--force] | create <dir> <out.vpk> [--chunk-size <bytes>] [--blank-list <file>] [--force] | --server")),
     }
     Ok(())
 }
