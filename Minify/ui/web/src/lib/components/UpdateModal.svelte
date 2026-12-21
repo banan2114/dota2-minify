@@ -3,6 +3,7 @@
   import { ArrowRight, CircleAlert, X } from "lucide-svelte";
   import type { UpdateInfo, DownloadItem } from "../types";
   import { t } from "../i18n";
+  import { LATEST_RELEASE_PAGE } from "../updater";
 
   export let isOpen: boolean = false;
   export let updateInfo: UpdateInfo | null = null;
@@ -77,7 +78,9 @@
         errorMessage = err?.message || "Failed to start update";
       }
     } else {
-      window.open("https://egezenn.github.io/dota2-minify", "_blank");
+      // No updater in this build (a browser, or a preview): the file is on the releases
+      // page of this repository, not on the site of the project it came from.
+      window.open(LATEST_RELEASE_PAGE, "_blank");
       downloadStatus = "idle";
       isDownloading = false;
       onClose();

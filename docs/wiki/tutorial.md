@@ -2,9 +2,9 @@
 
 Minify is available for Windows, Linux and Mac<sup>1</sup>!
 
-You can download the archives and Windows portable executable from the link below:
+You can download the archives and Windows portable executable from the releases page:
 
-https://egezenn.github.io/dota2-minify
+https://github.com/banan2114/dota2-minify/releases/latest
 
 <sup>1</sup>: Only through [running from source](development.md).
 
@@ -19,7 +19,7 @@ Run the Windows portable executable directly, or extract the `.zip` archive to s
 
 Select the mods you'd like, the language you want to use and patch!
 
-You can view information about a mod on their respective `Details` page. You can also look at them through [here](https://egezenn.github.io/dota2-minify/mods.html).
+You can view information about a mod on their respective `Details` page. You can also look at them through [here](../mods.html).
 
 Steam may restart while Minify is adjusting your Dota2 launch options. Then you're good to go!
 

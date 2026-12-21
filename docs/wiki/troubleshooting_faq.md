@@ -2,7 +2,7 @@
 
 This project has been around since [2022](https://github.com/Egezenn/dota2-minify/commit/825ed37e6007577b98c3003fe0bdab6410ba87db) with thousands of downloads and users. While binaries are offered for ease of use, anyone can compile or [run it from source](development.md?id=running-from-source).
 
-The only valid source to get the software is from [GitHub Releases](https://github.com/Egezenn/dota2-minify/releases/latest) or [the website](https://egezenn.github.io/dota2-minify). Releases are built via [GitHub Workflows](https://github.com/Egezenn/dota2-minify/blob/main/.github/workflows/release.yml) with no intervention, **we do not distribute elsewhere**.
+The only valid source for these builds is [GitHub Releases](https://github.com/banan2114/dota2-minify/releases/latest) of this repository. They are built via [GitHub Workflows](https://github.com/banan2114/dota2-minify/blob/main/.github/workflows/release.yml) with no intervention, **we do not distribute elsewhere**, and the app checks the SHA-256 GitHub reports for the file before it installs it.
 
 No one has ever been banned for the use of these mods and alike. Minify strictly deals with VPK modifications and not hacking related concepts (memory/file manipulation).
 
@@ -100,4 +100,4 @@ If those don't work, try uninstalling with `Remove everything` option ticked. (i
 
 ## Not working / Crashes
 
-Make a bug report on [GitHub](https://github.com/Egezenn/dota2-minify/issues) or [Discord](https://discord.com/invite/9867CPv7cy) with `minify_debug_<timestamp>.zip` that's created on crashes or the contents of your `logs` folder.
+Make a bug report on [GitHub](https://github.com/banan2114/dota2-minify/issues) with `minify_debug_<timestamp>.zip` that's created on crashes or the contents of your `logs` folder.
