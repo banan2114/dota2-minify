@@ -411,3 +411,64 @@ fn chunk_offsets_follow_path_order_across_extensions() {
         );
     }
 }
+
+#[test]
+fn an_open_pak_extracts_the_entries_it_was_asked_for() {
+    let tmp = common::Temp::new();
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("a.txt", b"a").unwrap();
+    builder.add_bytes("nested/b.txt", b"b").unwrap();
+    let path = tmp.0.join("open.vpk");
+    builder.write(&path, None).unwrap();
+
+    // The helper checks the paths it was given against the archive, then extracts from the
+    // same open archive instead of reading its index a second time.
+    let pak = Pak::open(&path).unwrap();
+    let target = tmp.0.join("selected");
+    let count = pak
+        .extract_into(&target, |name| name == "nested/b.txt", false)
+        .unwrap();
+
+    assert_eq!(count, 1);
+    assert_eq!(fs::read(target.join("nested/b.txt")).unwrap(), b"b");
+    assert!(!target.join("a.txt").exists());
+}
+
+#[test]
+fn cli_extract_only_writes_the_named_entries() {
+    let tmp = common::Temp::new();
+    let mut builder = PakBuilder::new();
+    builder.add_bytes("a.txt", b"a").unwrap();
+    builder.add_bytes("nested/b.txt", b"b").unwrap();
+    let pak = tmp.0.join("only.vpk");
+    builder.write(&pak, None).unwrap();
+    let exe = env!("CARGO_BIN_EXE_minify-vpk");
+
+    let target = tmp.0.join("only-out");
+    let extract = std::process::Command::new(exe)
+        .arg("extract")
+        .arg(&pak)
+        .arg(&target)
+        .arg("--only")
+        .arg("nested/b.txt")
+        .output()
+        .unwrap();
+
+    assert!(extract.status.success());
+    assert_eq!(fs::read(target.join("nested/b.txt")).unwrap(), b"b");
+    assert!(!target.join("a.txt").exists());
+
+    let missing = std::process::Command::new(exe)
+        .arg("extract")
+        .arg(&pak)
+        .arg(tmp.0.join("missing-out"))
+        .arg("--only")
+        .arg("nope.txt")
+        .output()
+        .unwrap();
+
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8(missing.stderr)
+        .unwrap()
+        .contains("missing entries"));
+}
