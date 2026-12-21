@@ -321,7 +321,10 @@ impl Pak {
             // Extracting a set opens the chunk an entry lives in again and again: entries
             // run together by folder, so they usually share one. The last handle is kept
             // and only its position moves.
-            if !matches!(handle, Some((cached, _, _)) if cached == &path) {
+            let reuse = handle
+                .as_ref()
+                .is_some_and(|(cached, _, _)| cached == &path);
+            if !reuse {
                 let file = File::open(&path)?;
                 let len = file.metadata()?.len();
                 *handle = Some((path, file, len));

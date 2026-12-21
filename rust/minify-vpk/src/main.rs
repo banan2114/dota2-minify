@@ -85,7 +85,8 @@ fn extract(path: &str, dir: &str, mut options: &[&str]) -> Result<()> {
     // has a hundred thousand, and they were copied just to ask after a handful.
     let available: HashSet<&str> = pak.entries().map(|e| e.path.as_str()).collect();
     let missing: Vec<_> = only
-        .difference(&available)
+        .iter()
+        .filter(|name| !available.contains(name.as_str()))
         .map(|name| json_string(name))
         .collect();
     if !missing.is_empty() {
