@@ -7,7 +7,7 @@ import sys
 
 # Our own version line: what the application calls itself, what release tags carry and
 # what the updater compares. It moves independently of upstream.
-VERSION = "3.5.0"
+VERSION = "3.5.1"
 # Community mods declare the Minify version they support, which is upstream's numbering.
 # The compatibility check therefore keeps using that string, not ours - otherwise every
 # community mod would look incompatible the moment our own line moves.
