@@ -234,17 +234,27 @@ jobs:
         # A previous release without a manifest is the normal transition case, not
         # an error: `gh release download` exits 1 on an unmatched pattern, and the
         # runner's PowerShell turns that into a failed step unless it is guarded.
+        # The step must end with `exit 0`: the runner propagates the last native
+        # command's exit code, and a missing manifest on the previous release -
+        # the normal transition case - makes `gh release download` exit 1.
         run: |
           $ErrorActionPreference = 'Continue'
           $PSNativeCommandUseErrorActionPreference = $false
           $prev = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name
+          if ($LASTEXITCODE -ne 0) {
+            "::warning::Could not read the latest release (gh api exit $LASTEXITCODE); treating it as having no manifest"
+            exit 0
+          }
           if ($prev) {
             gh release download $prev --pattern "Minify-Manifest-*.json" --dir prev-manifest --clobber
-            if ($LASTEXITCODE -eq 0) {
+            if ($LASTEXITCODE -ne 0) {
+              "::warning::No manifest on $prev (gh release download exit $LASTEXITCODE); this release publishes one for the next"
+            } else {
               $found = Get-ChildItem prev-manifest/Minify-Manifest-*.json -ErrorAction SilentlyContinue
               if ($found) { "found=true" >> $env:GITHUB_OUTPUT }
             }
           }
+          exit 0
       - name: Build differential update pack
         if: ${{ inputs.build_installer }}
         run: |
