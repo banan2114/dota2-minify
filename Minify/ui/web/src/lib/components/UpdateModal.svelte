@@ -42,8 +42,7 @@
     updateInfo?.downloadName ||
     getFileName(updateInfo?.downloadUrl || "") ||
     "";
-  $: targetSize =
-    totalBytes > 0 ? totalBytes : usingPack ? updateInfo?.updatePackSize : updateInfo?.downloadSize;
+  $: targetSize = totalBytes > 0 ? totalBytes : usingPack ? updateInfo?.updatePackSize : updateInfo?.downloadSize;
   $: targetHint = !updateInfo
     ? ""
     : updateInfo.installKind === "portable"
@@ -192,7 +191,8 @@
 
         {#if targetHint}
           <p class="target-hint">
-            {targetHint}{#if targetSize} · {formatMB(targetSize)}{/if}
+            {targetHint}{#if targetSize}
+              · {formatMB(targetSize)}{/if}
           </p>
         {/if}
 
@@ -249,19 +249,16 @@
           <div class="action-controls">
             <button class="btn btn-cancel" on:click={handleCloseModal}>{$t("button_later")}</button>
             <button class="btn btn-yes" on:click={handleStartDownload}
-              >{$t("button_update_now")}{#if targetSize} · {formatMB(targetSize)}{/if}</button
+              >{$t("button_update_now")}{#if targetSize}
+                · {formatMB(targetSize)}{/if}</button
             >
           </div>
         {:else if downloadStatus === "downloading"}
           <div class="status-msg-running">
-            {totalBytes > 0
-              ? `${formatMB(downloadedBytes)} / ${formatMB(totalBytes)}`
-              : $t("status_downloading")}
+            {totalBytes > 0 ? `${formatMB(downloadedBytes)} / ${formatMB(totalBytes)}` : $t("status_downloading")}
           </div>
           <div class="action-controls">
-            <button class="btn btn-yes" disabled
-              >{totalBytes > 0 ? `${percent}%` : $t("status_downloading")}</button
-            >
+            <button class="btn btn-yes" disabled>{totalBytes > 0 ? `${percent}%` : $t("status_downloading")}</button>
           </div>
         {:else if downloadStatus === "finished"}
           <div class="status-msg finished">{$t("status_launching_installer")}</div>
@@ -429,7 +426,7 @@
   }
 
   .changelog-box :global(h1) {
-    font-size: 15px;
+    font-size: 16px;
     margin: 10px 0 6px;
   }
   .changelog-box :global(h2) {
@@ -534,21 +531,10 @@
   }
 
   .progress-bar-fill.indeterminate {
+    /* No total yet: a fixed partial bar. The design language allows no slide
+       animation here, and the byte counter in the footer carries the detail. */
     width: 40%;
     transition: none;
-    animation: indeterminate-slide 1.2s ease-in-out infinite;
-  }
-
-  @keyframes indeterminate-slide {
-    0% {
-      margin-left: 0;
-    }
-    50% {
-      margin-left: 60%;
-    }
-    100% {
-      margin-left: 0;
-    }
   }
 
   .status-msg {

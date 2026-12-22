@@ -9,11 +9,7 @@
  */
 
 function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 function linkHtml(url: string, label: string): string {
@@ -30,18 +26,15 @@ function inline(escaped: string): string {
     return `\u0000${codeSpans.length - 1}\u0000`;
   });
   // Images become links: an <img> would load whatever the notes point at.
-  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, url: string) =>
-    linkHtml(url, alt || url),
-  );
-  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) =>
-    linkHtml(url, label),
-  );
+  text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, url: string) => linkHtml(url, alt || url));
+  text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => linkHtml(url, label));
   text = text.replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>");
   text = text.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
   text = text.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
   // Bare URLs, but never inside an attribute value the replacements above emitted.
-  text = text.replace(/(^|[\s(])((?:https?:\/\/)[^\s<"')\]]+)/g, (_m, pre: string, url: string) =>
-    `${pre}${linkHtml(url.replace(/[.,;]+$/, ""), url.replace(/[.,;]+$/, ""))}`,
+  text = text.replace(
+    /(^|[\s(])((?:https?:\/\/)[^\s<"')\]]+)/g,
+    (_m, pre: string, url: string) => `${pre}${linkHtml(url.replace(/[.,;]+$/, ""), url.replace(/[.,;]+$/, ""))}`,
   );
   text = text.replace(/\u0000(\d+)\u0000/g, (_m, index: string) => `<code>${codeSpans[Number(index)]}</code>`);
   return text;
