@@ -123,11 +123,8 @@ def _pak_family(pak_path) -> list[dict]:
     return sorted(family, key=lambda entry: entry["name"])
 
 
-def matches(candidate: str, pak_path) -> bool:
-    """Whether the recorded patch used these exact inputs and its pak is intact."""
-    stored = load()
-    if not stored or stored.get("fingerprint") != candidate:
-        return False
+def _family_intact(stored: dict, pak_path) -> bool:
+    """Whether every file of the recorded pak family is there at its recorded size."""
     family = stored.get("pak_files")
     if not isinstance(family, list) or not family:
         return False
@@ -143,6 +140,25 @@ def matches(candidate: str, pak_path) -> bool:
         except (OSError, KeyError, TypeError):
             return False
     return True
+
+
+def matches(candidate: str, pak_path) -> bool:
+    """Whether the recorded patch used these exact inputs and its pak is intact."""
+    stored = load()
+    if not stored or stored.get("fingerprint") != candidate:
+        return False
+    return _family_intact(stored, pak_path)
+
+
+def present(pak_path) -> bool:
+    """Whether the last recorded pak is still on disk, whatever inputs a run would use.
+
+    For the prelaunch path, which decides from the game version alone: that stamp cannot
+    tell a deleted pak from a patched game, and launching into the latter without the
+    former is exactly the confusion a missing pak causes.
+    """
+    stored = load()
+    return bool(stored) and _family_intact(stored, pak_path)
 
 
 def record(candidate: str, pak_path) -> None:

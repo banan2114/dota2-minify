@@ -5,6 +5,24 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Fixed
+
+- Sources the compiler renames - `.css` to `.vcss_c`, `.xml` to `.vxml_c`, pictures to
+  `.vtex_c` - are now actually kept by the compiled cache. The cache looked for the output
+  under `source + "_c"`, never found it for those extensions, and recompiled them on every
+  run: about a second and a half of every changed patch.
+- Launching the game through the prelaunch path now patches again when the pak is gone,
+  even if Dota's version has not changed. The version stamp cannot tell a deleted pak from
+  a patched game, and that path never opens the window whose banner would say so.
+
+### Changed
+
+- The "nothing has changed" and "nothing to compile" messages now go through the
+  localization dictionary like the rest of the terminal output, instead of being hardcoded
+  English.
+
 ## [3.4.5] - 2026-12-21
 
 ### Changed

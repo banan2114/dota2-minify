@@ -76,6 +76,51 @@ COMPILES_EXTENSIONS = frozenset(
     }
 )
 
+# Extensions the compiler renames rather than suffixes: a `.css` source becomes a `.vcss_c`,
+# an `.xml` one a `.vxml_c`, a picture a `.vtex_c`. Looking for the output as
+# `source + "_c"` missed every one of those, so they were recompiled on every run while the
+# rest of the tree was restored - on one machine, about a second and a half of every
+# changed patch. The naive name stays a fallback candidate in `_produced_relative`, so a
+# wrong guess here costs nothing.
+COMPILED_RENAMES = {
+    ".css": ".vcss_c",
+    ".js": ".vjs_c",
+    ".xml": ".vxml_c",
+    ".png": ".vtex_c",
+    ".jpg": ".vtex_c",
+    ".jpeg": ".vtex_c",
+    ".tga": ".vtex_c",
+    ".bmp": ".vtex_c",
+    ".gif": ".vtex_c",
+    ".psd": ".vtex_c",
+    ".hdr": ".vtex_c",
+    ".exr": ".vtex_c",
+    ".wav": ".vsnd_c",
+    ".mp3": ".vsnd_c",
+    ".ogg": ".vsnd_c",
+}
+
+
+def _compiled_candidates(relative: str) -> list[str]:
+    """Where the compiler's answer for this source would be, renamed first, naive second."""
+    stem, ext = os.path.splitext(relative)
+    candidates = []
+    renamed = COMPILED_RENAMES.get(ext.lower())
+    if renamed is not None:
+        candidates.append(stem + renamed)
+    if stem + ext + COMPILED_SUFFIX not in candidates:
+        candidates.append(stem + ext + COMPILED_SUFFIX)
+    return candidates
+
+
+def _produced_relative(relative: str, output_dir) -> str | None:
+    """The compiled file this source actually produced, or `None` when it produced none."""
+    for candidate in _compiled_candidates(relative):
+        if os.path.isfile(os.path.join(output_dir, candidate)):
+            return candidate
+    return None
+
+
 # The two notes a source can earn from a compile that made nothing of it: the compiler only
 # reads it (a model's .dmx meshes), or it copies it through unchanged. Either way the answer
 # is kept, because all a warm run would do with the file is start the compiler to learn it
@@ -181,8 +226,9 @@ def collect(sources, output_dir, stamp=None) -> int:
         if not os.path.isfile(path):
             # Restored from the cache on this run: its answer is already kept.
             continue
-        produced = os.path.join(output_dir, relative + COMPILED_SUFFIX)
-        if os.path.isfile(produced):
+        produced_relative = _produced_relative(relative, output_dir)
+        if produced_relative is not None:
+            produced = os.path.join(output_dir, produced_relative)
             if digest is None:
                 continue
             key = _key(relative, companions, digest, stamp)
@@ -190,7 +236,7 @@ def collect(sources, output_dir, stamp=None) -> int:
                 continue
             staging = os.path.join(base.cache_dir, "compile-staging", key)
             try:
-                target = os.path.join(staging, relative + COMPILED_SUFFIX)
+                target = os.path.join(staging, produced_relative)
                 fs.create_dirs(os.path.dirname(target))
                 shutil.copy2(produced, target)
                 file_cache.store_tree(ROOT, key, staging)
@@ -312,6 +358,9 @@ def trim_input(sources, input_dir, output_dir, stamp=None) -> int:
     """
     stamp = rescomp_stamp() if stamp is None else stamp
     present = {relative for path, (relative, _, _) in sources.items() if os.path.isfile(path)}
+    # A shipped compiled file belongs to a present source under any of its candidate names:
+    # `styles.css` pending means `styles.vcss_c` in the input stays the compiler's business.
+    present_compiled = {candidate for relative in present for candidate in _compiled_candidates(relative)}
     settled: set[str] = set()
     folders: dict[str, list[str]] = {}
     for path in sources:
@@ -341,7 +390,7 @@ def trim_input(sources, input_dir, output_dir, stamp=None) -> int:
                 continue
             path = os.path.join(folder, name)
             relative = os.path.relpath(path, input_dir)
-            if relative[: -len(COMPILED_SUFFIX)] in present:
+            if relative in present_compiled:
                 continue
             _copy_if_missing(path, output_dir, relative)
             if os.path.exists(os.path.join(output_dir, relative)):

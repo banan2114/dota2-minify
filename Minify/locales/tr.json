@@ -77,6 +77,8 @@
   "msg_download_complete_launching": "İndirme tamamlandı. Minify şimdi kapanır, güncellemeyi kurar ve yeniden açılır.",
   "open_thing_fail": "{0} bulunmamakta!",
   "patch_cancelled_terminal": "Yamalama iptal edildi, oyun dosyaları değişmedi.",
+  "patch_unchanged_terminal": "Son başarılı yamadan bu yana hiçbir şey değişmedi: diskteki paket tam olarak bu modlar, ayarlar ve oyun dosyalarıyla oluşturulmuştu, bu yüzden olduğu gibi bırakıldı. Yine de yeniden derlemek için --force-rebuild geçirin (veya zorla yeniden derleme ayarını açın).",
+  "nothing_to_compile_terminal": "Derlenecek bir şey yok: {0} derlenmiş dosya önbellekten geri yüklendi.",
   "placeholder_add_item": "Öğe ekle...",
   "placeholder_search_mods": "Mod ara...",
   "replacing_terminal": "Değiştiriliyor {0} -> {1}",

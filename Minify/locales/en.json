@@ -92,6 +92,8 @@
   "msg_download_complete_launching": "Download complete. Minify closes now, installs the update and opens again.",
   "open_thing_fail": "{0} doesn't exist!",
   "patch_cancelled_terminal": "Patch cancelled. Nothing in the game folder was changed.",
+  "patch_unchanged_terminal": "Nothing has changed since the last successful patch: the pak already on disk was built from exactly these mods, settings and game files, so it was kept as it is. Pass --force-rebuild (or turn on the force rebuild setting) to build it again anyway.",
+  "nothing_to_compile_terminal": "Nothing to compile: {0} compiled file(s) restored from the cache.",
   "placeholder_add_item": "Add item...",
   "placeholder_search_mods": "Search mods...",
   "replacing_terminal": "Replacing {0} -> {1}",

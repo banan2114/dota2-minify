@@ -335,13 +335,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
                 and rebuild_cache.matches(rebuild_digest, pak_path)
             )
         if unchanged:
-            output.add_text(
-                "Nothing has changed since the last successful patch: the pak already on "
-                "disk was built from exactly these mods, settings and game files, so it "
-                "was kept as it is. Pass --force-rebuild (or turn on the force rebuild "
-                "setting) to build it again anyway.",
-                indent=True,
-            )
+            output.add_text("&patch_unchanged_terminal", indent=True)
             _finish_success(script_mods)
             return
         # Reading the file list is the one expensive part of opening the game's pak, and
@@ -631,10 +625,7 @@ def patcher(number: int = 66, mods_string: Optional[str] = None, force_rebuild: 
                 # to do, and starting it would only rewrite what the cache just put back.
                 # What it would only have copied through was put in the output by the trim
                 # above, alongside the restored answers.
-                output.add_text(
-                    f"Nothing to compile: {restored} compiled file(s) restored from the cache.",
-                    indent=True,
-                )
+                output.add_text("&nothing_to_compile_terminal", restored, indent=True)
         with timing.phase("post-recompile scripts"):
             helper.bulk_exec_script("after_recompile", mods=script_mods)
 

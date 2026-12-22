@@ -239,12 +239,36 @@ def test_prelaunch_runs_bulk_script_when_version_matches():
     with (
         mock_patch.object(minify_main.utils, "open_utf8R", return_value=mock_file),
         mock_patch.object(minify_main.os.path, "exists", return_value=True),
+        mock_patch.object(minify_main.rebuild_cache, "present", return_value=True),
         mock_patch("helper.bulk_exec_script", return_value=False) as mock_bulk,
     ):
         result = runner.invoke(app, ["prelaunch"])
 
     assert result.exit_code == 0
     mock_bulk.assert_any_call("prelaunch")
+
+
+def test_prelaunch_repatches_when_the_pak_is_missing():
+    """The version stamp alone cannot tell a deleted pak from a patched game."""
+    mock_file = MagicMock()
+    mock_file.read.return_value = "version_123"
+    mock_file.__enter__.return_value = mock_file
+    mock_file.__exit__.return_value = None
+
+    with (
+        mock_patch.object(minify_main.utils, "open_utf8R", return_value=mock_file),
+        mock_patch.object(minify_main.os.path, "exists", return_value=True),
+        mock_patch.object(minify_main.rebuild_cache, "present", return_value=False),
+        mock_patch.object(patch_mod, "patcher") as mock_patcher,
+        mock_patch.object(minify_main._config, "set"),
+        mock_patch("helper.bulk_exec_script", return_value=False) as mock_bulk,
+    ):
+        result = runner.invoke(app, ["prelaunch"])
+
+    assert result.exit_code == 0
+    mock_patcher.assert_called_once_with()
+    # The startup path runs its own scripts; the prelaunch ones belong to the skip only.
+    assert all(call.args[0] != "prelaunch" for call in mock_bulk.call_args_list)
 
 
 def test_prelaunch_runs_patch_with_real_defaults():

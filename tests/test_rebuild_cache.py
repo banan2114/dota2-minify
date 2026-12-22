@@ -114,3 +114,21 @@ def test_a_kept_pak_is_decided_before_the_game_index_is_read():
     source = (ROOT / "Minify" / "patch" / "__init__.py").read_text(encoding="utf-8")
 
     assert source.index('timing.phase("rebuild check")') < source.index('timing.phase("game pak index")')
+
+
+def test_present_tracks_the_recorded_pak(tmp_path):
+    pak = make_pak(tmp_path / "out")
+
+    assert not rebuild_cache.present(pak)
+
+    rebuild_cache.record("digest", pak)
+    assert rebuild_cache.present(pak)
+
+    (tmp_path / "out" / "pak66_000.vpk").write_bytes(b"chunk zero, edited")
+    assert not rebuild_cache.present(pak)
+
+
+def test_present_is_false_without_a_record(tmp_path):
+    pak = make_pak(tmp_path / "out")
+
+    assert not rebuild_cache.present(pak)

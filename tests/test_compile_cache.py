@@ -414,3 +414,46 @@ def test_a_shipped_compiled_file_stays_while_its_source_compiles(tmp_path):
     assert compile_cache.restore(sources, second_output) == 0
     assert compile_cache.trim_input(sources, second_input, second_output) == 0
     assert os.path.exists(os.path.join(second_input, "models", "tree_a.vmdl_c"))
+
+
+def test_sources_the_compiler_renames_are_cached_under_their_real_names(tmp_path):
+    """`.css` compiles to `.vcss_c`, not `.css_c`: that output was never found, so those
+    sources were recompiled on every run while the rest of the tree came from the cache.
+    """
+    renames = {".css": ".vcss_c", ".xml": ".vxml_c", ".png": ".vtex_c"}
+    files = {
+        "panorama/styles/dashboard.css": b"css body",
+        "panorama/layout/menu.xml": b"<xml/>",
+        "materials/icon.png": b"png bytes",
+        "models/tree_a.vmdl": b"model",
+    }
+    input_dir = stage(tmp_path / "content", files)
+    output_dir = stage(tmp_path / "game", {})
+
+    def renaming_compile():
+        for folder, _, names in os.walk(input_dir):
+            for name in names:
+                source = os.path.join(folder, name)
+                relative = os.path.relpath(source, input_dir)
+                stem, ext = os.path.splitext(relative)
+                produced = os.path.join(output_dir, stem + renames.get(ext, ext + "_c"))
+                os.makedirs(os.path.dirname(produced), exist_ok=True)
+                with open(produced, "wb") as handle:
+                    handle.write(b"compiled:" + open(source, "rb").read())
+
+    renaming_compile()
+    assert compile_cache.collect(compile_cache.scan(input_dir), output_dir) == 4
+
+    second_input = stage(tmp_path / "content2", files)
+    second_output = stage(tmp_path / "game2", {})
+    sources = compile_cache.scan(second_input)
+
+    assert compile_cache.restore(sources, second_output) == 4
+    assert compile_cache.pending(sources) == 0
+    for expected in (
+        "panorama/styles/dashboard.vcss_c",
+        "panorama/layout/menu.vxml_c",
+        "materials/icon.vtex_c",
+        "models/tree_a.vmdl_c",
+    ):
+        assert os.path.isfile(os.path.join(second_output, expected)), expected
