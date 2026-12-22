@@ -231,21 +231,30 @@ jobs:
         id: prev-manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # A previous release without a manifest is the normal transition case, not
+        # an error: `gh release download` exits 1 on an unmatched pattern, and the
+        # runner's PowerShell turns that into a failed step unless it is guarded.
         run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
           $prev = gh api "repos/${{ github.repository }}/releases/latest" --jq .tag_name
           if ($prev) {
             gh release download $prev --pattern "Minify-Manifest-*.json" --dir prev-manifest --clobber
-            $found = Get-ChildItem prev-manifest/Minify-Manifest-*.json -ErrorAction SilentlyContinue
-            if ($found) { "found=true" >> $env:GITHUB_OUTPUT }
+            if ($LASTEXITCODE -eq 0) {
+              $found = Get-ChildItem prev-manifest/Minify-Manifest-*.json -ErrorAction SilentlyContinue
+              if ($found) { "found=true" >> $env:GITHUB_OUTPUT }
+            }
           }
       - name: Build differential update pack
         if: ${{ inputs.build_installer }}
         run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
           $version = "${{ inputs.release_name }}" -replace '^v', ''
           $zipName = "Minify-UpdatePack-full-to-$version.zip"
           $extra = @()
           if ("${{ steps.prev-manifest.outputs.found }}" -eq "true") {
-            $prevManifest = (Get-ChildItem prev-manifest/Minify-Manifest-*.json | Select-Object -First 1).FullName
+            $prevManifest = (Get-ChildItem prev-manifest/Minify-Manifest-*.json -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
             if ($prevManifest) {
               $prevVersion = (Split-Path $prevManifest -Leaf) -replace '^Minify-Manifest-', '' -replace '\.json$', ''
               $zipName = "Minify-UpdatePack-$prevVersion-to-$version.zip"
@@ -253,6 +262,7 @@ jobs:
             }
           }
           uv run python scripts/make_update_pack.py --app-dir scripts/dist/Minify --version $version --out-zip "scripts/$zipName" --out-manifest "scripts/Minify-Manifest-$version.json" @extra
+          if ($LASTEXITCODE -ne 0) { "::error::make_update_pack.py failed with exit code $LASTEXITCODE"; exit $LASTEXITCODE }
       - name: Upload update manifest
         if: ${{ inputs.build_installer }}
         uses: actions/upload-artifact@v4
