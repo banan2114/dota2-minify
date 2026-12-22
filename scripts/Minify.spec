@@ -63,12 +63,21 @@ _loose_datas = []
 _pyz_modules = []
 for _entry in a.pure:
     _path = _entry[1] or ""
-    try:
-        _relative = os.path.relpath(_path, _app_root) if _path else ".."
-    except ValueError:
-        _relative = ".."
+    # On Windows the interpreter and the checkout routinely live on different drives,
+    # and relpath across drives raises instead of returning "..\...". That case must
+    # read as "not an app module" in so many words: a bare ".." sentinel slips past a
+    # startswith(".." + sep) check, and the stdlib ends up compiled into one shared
+    # ".pyc" and out of the PYZ - the frozen app then dies on its first import.
+    _is_app_path = False
+    _relative = ".."
+    if _path:
+        try:
+            _relative = os.path.relpath(_path, _app_root)
+        except ValueError:
+            _relative = ".."
+        _is_app_path = _relative != ".." and not _relative.startswith(".." + os.sep)
     _loose = False
-    if _path.endswith(".py") and _relative != "__main__.py" and not _relative.startswith(".." + os.sep):
+    if _is_app_path and _path.endswith(".py") and _relative != "__main__.py":
         _dest = _relative[: -len(".py")] + ".pyc"
         _compiled = os.path.join(SPECPATH, "build", "loose-pyc", _dest)
         try:
@@ -83,6 +92,8 @@ for _entry in a.pure:
     if not _loose:
         _pyz_modules.append(_entry)
 print(f"Loose bytecode: {len(_loose_datas)} app module(s), {len(_pyz_modules)} stay in the PYZ")
+_loose_dests = [dest for dest, _source, _typecode in _loose_datas]
+assert len(_loose_dests) == len(set(_loose_dests)), "duplicate loose bytecode destinations"
 
 pyz = PYZ(_pyz_modules)
 
