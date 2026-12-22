@@ -7,6 +7,14 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ## [Unreleased]
 
+### Added
+
+- HUD Themes: three recolor presets for the main HUD panels - Graphite (blue accent),
+  Crimson and Toxic. The rules reuse selectors already proven in Transparent HUD,
+  Reposition & Rescale HUD and Random Tweaks, remapping their colors into each
+  theme's ramp so gameplay colors (health, mana, gold) keep their hue. Enable only
+  one theme at a time.
+
 ## [3.4.7] - 2026-12-22
 
 ### Fixed
