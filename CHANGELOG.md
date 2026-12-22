@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Removed
+
+- The HUD Theme mod (and the Graphite/Crimson/Toxic presets before it). The flat
+  recolors looked wrong in game no matter how they were packaged - repainting
+  panels shades in slabs - so the mod is gone rather than reshaped again.
+
 ## [3.4.10] - 2026-12-22
 
 ### Changed
