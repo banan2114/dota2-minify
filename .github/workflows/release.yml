@@ -415,10 +415,8 @@ jobs:
           path: |
             ${{ inputs.build_installer && 'scripts/Minify-Setup-*.exe' || '' }}
             ${{ inputs.build_portable && 'scripts/Minify-Portable-*.exe' || '' }}
-            ${{ inputs.build_installer && 'scripts/Minify-UpdatePack-*.zip' || '' }}
             ${{ inputs.build_installer && 'scripts/Minify-Manifest-*.json' || '' }}
             ${{ inputs.build_installer && 'scripts/Minify-UpdatePack-*.zip' || '' }}
-            ${{ inputs.build_installer && 'scripts/Minify-Manifest-*.json' || '' }}
       - name: Publish GitHub release
         if: ${{ !inputs.upload_artifacts }}
         uses: softprops/action-gh-release@v1
@@ -428,6 +426,8 @@ jobs:
           files: |
             ${{ inputs.build_installer && 'scripts/Minify-Setup-*.exe' || '' }}
             ${{ inputs.build_portable && 'scripts/Minify-Portable-*.exe' || '' }}
+            ${{ inputs.build_installer && 'scripts/Minify-Manifest-*.json' || '' }}
+            ${{ inputs.build_installer && 'scripts/Minify-UpdatePack-*.zip' || '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
