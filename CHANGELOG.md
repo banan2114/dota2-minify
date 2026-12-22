@@ -5,6 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Changed
+
+- The three HUD theme mods (Graphite, Crimson, Toxic) are now a single `HUD Theme`
+  mod: enable it and pick the palette in Settings, under the mod's name, instead of
+  switching three mods on and off. Mod style files can now also gate a block on a
+  setting's exact value (`/* if:key==value */`), which is what the choice uses.
+
 ## [3.4.9] - 2026-12-22
 
 ### Changed

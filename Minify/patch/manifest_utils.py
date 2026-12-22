@@ -104,12 +104,24 @@ def is_truthy(val: Any) -> bool:
     return s not in ("", "false", "0", "no", "off", "null", "none")
 
 
+def _condition_value(val: Any) -> str:
+    """A setting value as the text a condition compares against."""
+    if isinstance(val, bool):
+        return "true" if val else "false"
+    if val is None:
+        return ""
+    return str(val).strip()
+
+
 def evaluate_condition(condition_expr: Any, settings: Dict[str, Any]) -> bool:
     """
     Evaluates a condition expression against settings dictionary.
     - None / True -> True
     - False -> False
     - "key" -> is_truthy(settings.get("key"))
+    - "key==value" / "key!=value" -> compares the setting's value as text,
+      which is how a `combo` setting picks between blocks: the value a person
+      chose in the settings window against the word written in the file.
     """
     if condition_expr is None or condition_expr is True:
         return True
@@ -122,6 +134,12 @@ def evaluate_condition(condition_expr: Any, settings: Dict[str, Any]) -> bool:
     condition_expr = condition_expr.strip()
     if not condition_expr:
         return True
+
+    for op in ("==", "!="):
+        if op in condition_expr:
+            key, _, expected = condition_expr.partition(op)
+            matched = _condition_value(settings.get(key.strip())) == expected.strip()
+            return matched if op == "==" else not matched
 
     return is_truthy(settings.get(condition_expr))
 
