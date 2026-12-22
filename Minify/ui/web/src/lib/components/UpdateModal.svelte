@@ -4,6 +4,7 @@
   import type { UpdateInfo, DownloadItem } from "../types";
   import { t } from "../i18n";
   import { LATEST_RELEASE_PAGE } from "../updater";
+  import { renderMarkdown } from "../markdown";
 
   export let isOpen: boolean = false;
   export let updateInfo: UpdateInfo | null = null;
@@ -31,9 +32,33 @@
     }
   }
 
+  // What will actually land on disk. The running download's own name wins - it is
+  // the pack zip when the pack applies and the setup otherwise - and only before
+  // it starts does the precomputed target stand in for it.
+  $: usingPack = Boolean(updateInfo?.updatePackUrl);
+  $: targetName =
+    updateDownload?.name ||
+    (usingPack ? updateInfo?.updatePackName : undefined) ||
+    updateInfo?.downloadName ||
+    getFileName(updateInfo?.downloadUrl || "") ||
+    "";
+  $: targetSize = totalBytes > 0 ? totalBytes : usingPack ? updateInfo?.updatePackSize : updateInfo?.downloadSize;
+  $: targetHint = !updateInfo
+    ? ""
+    : updateInfo.installKind === "portable"
+      ? $t("update_portable_hint")
+      : usingPack
+        ? $t("update_pack_hint")
+        : updateInfo.installKind === "installed"
+          ? $t("update_setup_hint")
+          : "";
+  $: bodyHtml = updateInfo?.body ? renderMarkdown(updateInfo.body) : "";
+  $: percent = getPercent(downloadedBytes, totalBytes);
+
   function formatMB(bytes: number): string {
-    if (!bytes || bytes < 0) return "0.00 MB";
-    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    if (!bytes || bytes < 0) return "0 MB";
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, "")} MB`;
   }
 
   function getPercent(downloaded: number, total: number): number {
@@ -164,15 +189,20 @@
           </div>
         </div>
 
+        {#if targetHint}
+          <p class="target-hint">
+            {targetHint}{#if targetSize}
+              · {formatMB(targetSize)}{/if}
+          </p>
+        {/if}
+
         {#if isDownloading}
           <div class="download-section">
             <div class="download-info">
-              <span class="download-name"
-                >{getFileName(updateInfo.downloadUrl || "") || updateDownload?.name || ""}</span
-              >
+              <span class="download-name">{targetName}</span>
               <span class="download-numbers">
                 {#if totalBytes > 0}
-                  {formatMB(downloadedBytes)} / {formatMB(totalBytes)} ({getPercent(downloadedBytes, totalBytes)}%)
+                  {formatMB(downloadedBytes)} / {formatMB(totalBytes)} ({percent}%)
                 {:else}
                   {formatMB(downloadedBytes)}
                 {/if}
@@ -180,7 +210,11 @@
             </div>
 
             <div class="progress-bar-bg">
-              <div class="progress-bar-fill" style="width: {getPercent(downloadedBytes, totalBytes)}%"></div>
+              {#if totalBytes > 0}
+                <div class="progress-bar-fill" style="width: {percent}%"></div>
+              {:else}
+                <div class="progress-bar-fill indeterminate"></div>
+              {/if}
             </div>
 
             {#if downloadStatus === "finished"}
@@ -194,11 +228,13 @@
               </div>
             {/if}
           </div>
-        {:else if updateInfo.body}
+        {/if}
+
+        {#if updateInfo.body}
           <div class="changelog-container">
             <span class="changelog-label">{$t("label_release_notes")}</span>
             <div class="changelog-box">
-              {updateInfo.body}
+              {@html bodyHtml}
             </div>
           </div>
         {/if}
@@ -212,12 +248,17 @@
 
           <div class="action-controls">
             <button class="btn btn-cancel" on:click={handleCloseModal}>{$t("button_later")}</button>
-            <button class="btn btn-yes" on:click={handleStartDownload}>{$t("button_update_now")}</button>
+            <button class="btn btn-yes" on:click={handleStartDownload}
+              >{$t("button_update_now")}{#if targetSize}
+                · {formatMB(targetSize)}{/if}</button
+            >
           </div>
         {:else if downloadStatus === "downloading"}
-          <div class="status-msg-running">{$t("status_downloading")}</div>
+          <div class="status-msg-running">
+            {totalBytes > 0 ? `${formatMB(downloadedBytes)} / ${formatMB(totalBytes)}` : $t("status_downloading")}
+          </div>
           <div class="action-controls">
-            <button class="btn btn-yes" disabled>{$t("status_downloading")}</button>
+            <button class="btn btn-yes" disabled>{totalBytes > 0 ? `${percent}%` : $t("status_downloading")}</button>
           </div>
         {:else if downloadStatus === "finished"}
           <div class="status-msg finished">{$t("status_launching_installer")}</div>
@@ -250,9 +291,9 @@
   }
 
   .modal-card {
-    width: 480px;
-    max-width: 90vw;
-    max-height: 85vh;
+    width: 560px;
+    max-width: 92vw;
+    max-height: 88vh;
     background: var(--modal-bg);
     border: 1px solid var(--modal-border);
     display: flex;
@@ -311,6 +352,7 @@
     font-size: 13px;
     color: var(--text-primary);
     line-height: 1.4;
+    margin: 0;
   }
 
   .version-box {
@@ -351,6 +393,13 @@
     color: var(--text-secondary);
   }
 
+  .target-hint {
+    font-size: 11px;
+    color: var(--text-secondary);
+    text-align: center;
+    margin: 0;
+  }
+
   .changelog-container {
     display: flex;
     flex-direction: column;
@@ -365,16 +414,75 @@
   }
 
   .changelog-box {
-    max-height: 180px;
+    max-height: 230px;
     overflow-y: auto;
-    padding: 8px 10px;
+    padding: 10px 12px;
     font-size: 12px;
-    line-height: 1.4;
-    white-space: pre-wrap;
+    line-height: 1.45;
     word-break: break-word;
     background: var(--bg-primary);
     border: 1px solid var(--border-color);
     color: var(--text-primary);
+  }
+
+  .changelog-box :global(h1) {
+    font-size: 16px;
+    margin: 10px 0 6px;
+  }
+  .changelog-box :global(h2) {
+    font-size: 14px;
+    margin: 10px 0 6px;
+  }
+  .changelog-box :global(h3) {
+    font-size: 13px;
+    margin: 8px 0 4px;
+  }
+  .changelog-box :global(h4),
+  .changelog-box :global(h5),
+  .changelog-box :global(h6) {
+    font-size: 12px;
+    margin: 8px 0 4px;
+  }
+  .changelog-box :global(p) {
+    margin: 6px 0;
+  }
+  .changelog-box :global(ul),
+  .changelog-box :global(ol) {
+    margin: 6px 0;
+    padding-left: 20px;
+  }
+  .changelog-box :global(li) {
+    margin: 3px 0;
+  }
+  .changelog-box :global(code) {
+    background: var(--bg-secondary);
+    padding: 0 4px;
+    font-family: monospace;
+    font-size: 11px;
+  }
+  .changelog-box :global(pre) {
+    background: var(--bg-secondary);
+    padding: 8px;
+    overflow-x: auto;
+    margin: 6px 0;
+  }
+  .changelog-box :global(pre code) {
+    background: none;
+    padding: 0;
+  }
+  .changelog-box :global(a) {
+    color: var(--accent);
+  }
+  .changelog-box :global(blockquote) {
+    border-left: 3px solid var(--border-color);
+    margin: 6px 0;
+    padding-left: 8px;
+    color: var(--text-secondary);
+  }
+  .changelog-box :global(hr) {
+    border: none;
+    border-top: 1px solid var(--border-color);
+    margin: 10px 0;
   }
 
   .download-section {
@@ -390,14 +498,22 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     font-size: 12px;
     font-weight: bold;
+  }
+
+  .download-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .download-numbers {
     font-family: monospace;
     font-size: 11px;
     color: var(--text-secondary);
+    white-space: nowrap;
   }
 
   .progress-bar-bg {
@@ -412,6 +528,13 @@
     height: 100%;
     background: var(--accent);
     transition: width 0.1s linear;
+  }
+
+  .progress-bar-fill.indeterminate {
+    /* No total yet: a fixed partial bar. The design language allows no slide
+       animation here, and the byte counter in the footer carries the detail. */
+    width: 40%;
+    transition: none;
   }
 
   .status-msg {
@@ -465,6 +588,7 @@
     font-size: 12px;
     font-weight: bold;
     cursor: pointer;
+    white-space: nowrap;
   }
 
   .btn:disabled {

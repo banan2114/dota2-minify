@@ -187,10 +187,16 @@ export async function checkForUpdates(
         let updatePackSha256: string | undefined;
         let updatePackFrom: string | undefined;
         let updatePackTo: string | undefined;
+        let downloadName: string | undefined;
+        let downloadSize: number | undefined;
+        let updatePackName: string | undefined;
+        let updatePackSize: number | undefined;
         if (Array.isArray(rel.assets)) {
           const chosen = pickReleaseAsset(rel.assets, installKind);
           if (chosen?.browser_download_url) {
             downloadUrl = chosen.browser_download_url;
+            downloadName = chosen.name;
+            downloadSize = chosen.size;
           }
           // GitHub reports `sha256:<hex>`; anything else is left unverified.
           if (typeof chosen?.digest === "string" && chosen.digest.toLowerCase().startsWith("sha256:")) {
@@ -203,6 +209,8 @@ export async function checkForUpdates(
             const info = pack ? parseUpdatePackName(pack.name) : null;
             if (pack && info) {
               updatePackUrl = pack.browser_download_url;
+              updatePackName = pack.name;
+              updatePackSize = pack.size;
               updatePackFrom = info.from;
               updatePackTo = info.to;
               if (typeof pack.digest === "string" && pack.digest.toLowerCase().startsWith("sha256:")) {
@@ -224,6 +232,11 @@ export async function checkForUpdates(
           updatePackSha256,
           updatePackFrom,
           updatePackTo,
+          downloadName,
+          downloadSize,
+          updatePackName,
+          updatePackSize,
+          installKind,
           isPrerelease: Boolean(rel.prerelease),
           publishedAt: rel.published_at,
         };

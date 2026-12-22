@@ -5,7 +5,15 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
-## [Unreleased]
+## [3.4.9] - 2026-12-22
+
+### Changed
+
+- The update window now says what will actually be downloaded - the small update pack
+  when one applies, the full setup, or the portable build - with its size on the
+  button, and the download line shows the file the app is really fetching instead of
+  the setup's name. Release notes render as formatted Markdown (headings, lists,
+  links, code) instead of raw text, and stay readable while the download runs.
 
 ## [3.4.8] - 2026-12-22
 
