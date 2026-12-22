@@ -76,7 +76,7 @@ class Api:
         return True
 
     def retry_update(self) -> Dict[str, Any]:
-        """Runs the downloaded setup again, this time where its window can be seen.
+        """Runs the downloaded setup - or the update pack - again, where it can be seen.
 
         The same handover as before - wait for this process, install, come back - with
         `/SILENT` instead of `/VERYSILENT`: the user sees the setup working, and if it
@@ -90,16 +90,32 @@ class Api:
 
         from core import log
 
+        # A pack marker retries the pack: running the zip as a setup would only fail.
+        is_pack = report.get("kind") == "pack"
+        deleted = tuple(path for path in report.get("deleted") or [] if isinstance(path, str))
+
         try:
             app_exe = update.current_app_executable()
             log_file = update.launch_restart(
-                installer=installer,
+                installer="" if is_pack else installer,
                 app_exe=app_exe,
                 logs_dir=base.logs_dir,
                 install_dir=os.path.dirname(app_exe),
                 visible=True,
+                pack_zip=installer if is_pack else "",
+                deleted=deleted,
             )
-            marker = update.update_marker(installer, log_file, installer)
+            if is_pack:
+                marker = update.update_marker(
+                    installer,
+                    log_file,
+                    installer,
+                    kind="pack",
+                    version=str(report.get("version") or ""),
+                    deleted=deleted,
+                )
+            else:
+                marker = update.update_marker(installer, log_file, installer)
             if marker:
                 utils.write_states("pending_update", marker)
         except Exception as e:
@@ -229,7 +245,15 @@ class Api:
             return "linux"
         return "portable" if Api.is_portable() else "installed"
 
-    def perform_update(self, url: str, sha256: Optional[str] = None) -> bool:
+    def perform_update(
+        self,
+        url: str,
+        sha256: Optional[str] = None,
+        pack_url: str = "",
+        pack_sha256: str = "",
+        pack_from: str = "",
+        pack_to: str = "",
+    ) -> bool:
         # Without a setup executable (portable copy, Linux, or only a release page link)
         # the safe path is to let the user download the matching package manually.
         if not base.is_win or self.is_portable() or not url.split("?")[0].lower().endswith(".exe"):
@@ -246,6 +270,79 @@ class Api:
         def _update_thread():
             temp_dir = os.environ.get("TEMP", os.environ.get("TMP", tempfile.gettempdir()))
             clean_url = url.split("?")[0]
+
+            # The differential pack first: only the files that changed, instead of the
+            # whole setup again. It is used only when it is exactly for the version
+            # running now - `load_pack` re-checks every file inside against the manifest
+            # the pack carries, on top of the release digest the download already
+            # verifies - and anything else, no pack or a failed download included, falls
+            # through to the setup below, unchanged.
+            if pack_url and pack_from == base.VERSION and pack_to:
+                tar = shutil.which("tar") or os.path.join(
+                    os.environ.get("SystemRoot", r"C:\Windows"), "System32", "tar.exe"
+                )
+                if os.path.exists(tar):
+                    pack_name = pack_url.split("?")[0].rstrip("/").split("/")[-1] or "Minify-UpdatePack.zip"
+                    if not pack_name.lower().endswith(".zip"):
+                        pack_name += ".zip"
+                    pack_path = os.path.join(temp_dir, pack_name)
+                    output.add_text(f"Downloading update pack: {pack_name}...")
+                    downloaded = fs.download_file(
+                        url=pack_url,
+                        target_path=pack_path,
+                        name=pack_name,
+                        task_id="app-update",
+                        emit_progress=True,
+                        expected_sha256=pack_sha256 or None,
+                    )
+                    if downloaded and os.path.exists(pack_path):
+                        try:
+                            manifest = update.load_pack(pack_path, base.VERSION, pack_to)
+                        except ValueError as error:
+                            output.add_text(
+                                f"The update pack is unusable ({error}); downloading the setup instead.",
+                                msg_type="warning",
+                            )
+                        else:
+                            deleted = tuple(manifest["deleted"])
+                            app_exe = update.current_app_executable()
+                            try:
+                                log_file = update.launch_restart(
+                                    installer="",
+                                    app_exe=app_exe,
+                                    logs_dir=base.logs_dir,
+                                    install_dir=os.path.dirname(app_exe),
+                                    pack_zip=pack_path,
+                                    deleted=deleted,
+                                )
+                            except Exception as e:
+                                log.write_crashlog(f"Failed to launch the update pack: {e}")
+                                output.add_text(f"Failed to launch the update pack: {e}", msg_type="error")
+                                try:
+                                    size = os.path.getsize(pack_path)
+                                except OSError:
+                                    size = 0
+                                output.emit_download_progress("app-update", pack_name, size, size, "error", str(e))
+                                return
+                            marker = update.update_marker(
+                                pack_url,
+                                log_file,
+                                pack_path,
+                                kind="pack",
+                                version=pack_to,
+                                deleted=deleted,
+                            )
+                            if marker:
+                                utils.write_states("pending_update", marker)
+                            output.add_text("Closing Minify, applying the update and starting it again...")
+                            os._exit(0)
+                            return
+                    else:
+                        output.add_text(
+                            "The update pack download failed; downloading the setup instead.",
+                            msg_type="warning",
+                        )
+
             installer_name = clean_url.split("/")[-1] or "Minify-Setup.exe"
             if not installer_name.lower().endswith(".exe"):
                 installer_name += ".exe"

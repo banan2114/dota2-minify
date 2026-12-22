@@ -31,6 +31,7 @@ import typer
 import ui
 from core import base, constants, mods_shared, timing, utils
 from core import config as _config
+from patch import rebuild_cache
 
 app = typer.Typer(
     name="dota2-minify",
@@ -159,10 +160,17 @@ def run_prelaunch(
         with utils.open_utf8R(base.dota_steam_inf_cache) as f:
             cached_version = f.read().strip()
 
-    patch_ran = current_version != cached_version or not cached_version
+    version_changed = current_version != cached_version or not cached_version
+    # The version stamp cannot tell a deleted pak from a patched game, and the launch
+    # options that call this never open the window whose banner would say so.
+    pak_missing = not rebuild_cache.present(os.path.join(helper.output_path, "pak66_dir.vpk"))
+    patch_ran = version_changed or pak_missing
 
     if patch_ran:
-        print("Dota 2 version changed or first run. Starting patch...")
+        if version_changed:
+            print("Dota 2 version changed or first run. Starting patch...")
+        else:
+            print("The patched pak is missing. Starting patch...")
         patch.patcher()
         _config.set("last_patch_time", int(time.time()))
     else:

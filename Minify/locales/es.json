@@ -92,6 +92,8 @@
   "msg_download_complete_launching": "Descarga completada. Minify se cierra ahora, instala la actualización y vuelve a abrirse.",
   "open_thing_fail": "¡{0} no existe!",
   "patch_cancelled_terminal": "Parche cancelado. No se cambió nada en la carpeta del juego.",
+  "patch_unchanged_terminal": "Nada ha cambiado desde el último parche correcto: el pak que ya está en disco se construyó exactamente con estos mods, ajustes y archivos del juego, así que se mantuvo tal cual. Pasa --force-rebuild (o activa el ajuste de reconstrucción forzada) para reconstruirlo de todos modos.",
+  "nothing_to_compile_terminal": "Nada que compilar: {0} archivo(s) compilado(s) restaurado(s) desde la caché.",
   "placeholder_add_item": "Añadir elemento...",
   "placeholder_search_mods": "Buscar mods...",
   "replacing_terminal": "Reemplazando {0} -> {1}",
