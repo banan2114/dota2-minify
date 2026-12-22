@@ -45,6 +45,12 @@ export interface UpdateInfo {
   updatePackTo?: string;
   isPrerelease: boolean;
   publishedAt?: string;
+  /** How this build was installed; decides what the download button promises. */
+  installKind?: string;
+  downloadName?: string;
+  downloadSize?: number;
+  updatePackName?: string;
+  updatePackSize?: number;
 }
 
 export type PatchStepState = "pending" | "running" | "done" | "skipped" | "stopped";
