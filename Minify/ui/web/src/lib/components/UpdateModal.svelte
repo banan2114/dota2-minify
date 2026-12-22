@@ -65,7 +65,14 @@
     const api = window.pywebview?.api;
     if (api?.perform_update) {
       try {
-        const handled = await api.perform_update(url, updateInfo.downloadSha256);
+        const handled = await api.perform_update(
+          url,
+          updateInfo.downloadSha256,
+          updateInfo.updatePackUrl,
+          updateInfo.updatePackSha256,
+          updateInfo.updatePackFrom,
+          updateInfo.updatePackTo,
+        );
         if (!handled) {
           downloadStatus = "idle";
           isDownloading = false;

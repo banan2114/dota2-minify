@@ -51,7 +51,33 @@ a = Analysis(
     hiddenimports=["tkinter", "core.plugin_sdk", "requests", "psutil"],
 )
 
-pyz = PYZ(a.pure)
+# The application's own modules ship as loose sourceless bytecode next to the executable
+# instead of inside the PYZ archive. A code fix otherwise rewrites the archive whole -
+# stdlib and dependencies with it - and the differential update pack would carry all of
+# it for one changed line. Frozen imports find `core/fs.pyc` on the path like any other
+# module file, sources ship in neither form, and the entry script stays where it is.
+import py_compile
+
+_app_root = os.path.abspath(os.path.join(SPECPATH, "..", "Minify"))
+_loose_datas = []
+_pyz_modules = []
+for _entry in a.pure:
+    _path = _entry[1] or ""
+    try:
+        _relative = os.path.relpath(_path, _app_root) if _path else ".."
+    except ValueError:
+        _relative = ".."
+    if _path.endswith(".py") and _relative != "__main__.py" and not _relative.startswith(".." + os.sep):
+        _dest = _relative[: -len(".py")] + ".pyc"
+        _compiled = os.path.join(SPECPATH, "build", "loose-pyc", _dest)
+        os.makedirs(os.path.dirname(_compiled), exist_ok=True)
+        py_compile.compile(_path, cfile=_compiled, dfile=_relative.replace(os.sep, "/"), doraise=True)
+        _loose_datas.append((_compiled, os.path.dirname(_dest)))
+    else:
+        _pyz_modules.append(_entry)
+print(f"Loose bytecode: {len(_loose_datas)} app module(s), {len(_pyz_modules)} stay in the PYZ")
+
+pyz = PYZ(_pyz_modules)
 
 exe = EXE(
     pyz,
@@ -68,6 +94,7 @@ coll = COLLECT(
     exe,
     a.binaries,
     a.datas,
+    _loose_datas,
     name="Minify",
 )
 

@@ -38,6 +38,11 @@ export interface UpdateInfo {
   downloadUrl?: string;
   /** SHA-256 of the asset, as published by the release API (`digest`), without the prefix. */
   downloadSha256?: string;
+  /** Differential pack for an installed build: only the files changed since `updatePackFrom`. */
+  updatePackUrl?: string;
+  updatePackSha256?: string;
+  updatePackFrom?: string;
+  updatePackTo?: string;
   isPrerelease: boolean;
   publishedAt?: string;
 }

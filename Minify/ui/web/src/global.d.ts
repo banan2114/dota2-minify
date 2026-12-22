@@ -41,7 +41,14 @@ declare global {
         is_debug_env: () => Promise<boolean>;
         is_frozen: () => Promise<boolean>;
         get_version: () => Promise<string>;
-        perform_update: (url: string, sha256?: string) => Promise<boolean>;
+        perform_update: (
+          url: string,
+          sha256?: string,
+          packUrl?: string,
+          packSha256?: string,
+          packFrom?: string,
+          packTo?: string,
+        ) => Promise<boolean>;
         get_update_failure: () => Promise<{
           version: string;
           current: string;

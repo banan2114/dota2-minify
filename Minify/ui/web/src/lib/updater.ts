@@ -41,6 +41,7 @@ interface ReleaseAsset {
   browser_download_url?: string;
   /** `sha256:<hex>` for assets uploaded recently. */
   digest?: string;
+  size?: number;
 }
 
 /**
@@ -70,6 +71,35 @@ export function pickReleaseAsset(assets: ReleaseAsset[], kind: InstallKind): Rel
 
   // Linux builds and source checkouts: the zip is the only usable package.
   return byPattern(/\.zip$/) ?? anyExe() ?? usable[0];
+}
+
+const UPDATE_PACK_NAME = /updatepack-(\d+(?:\.\d+)*(?:-[0-9a-z.]+)?)-to-(\d+(?:\.\d+)*(?:-[0-9a-z.]+)?)\.zip$/;
+
+export function parseUpdatePackName(name: string): { from: string; to: string } | null {
+  const match = UPDATE_PACK_NAME.exec(name.toLowerCase());
+  return match ? { from: match[1], to: match[2] } : null;
+}
+
+/**
+ * The differential pack that applies on top of exactly the running version, if the
+ * release ships one. A pack from another version, or one no smaller than the setup
+ * itself, is not worth offering - and the setup path stays the fallback either way,
+ * because the app verifies the pack before it applies anything.
+ */
+export function pickUpdatePack(
+  assets: ReleaseAsset[],
+  currentVersion: string,
+  targetVersion: string,
+  setupSize?: number,
+): (ReleaseAsset & { name: string; browser_download_url: string }) | undefined {
+  return assets.find((asset): asset is ReleaseAsset & { name: string; browser_download_url: string } => {
+    if (typeof asset?.name !== "string" || typeof asset?.browser_download_url !== "string") return false;
+    const parsed = parseUpdatePackName(asset.name);
+    if (!parsed) return false;
+    if (compareVersions(parsed.from, currentVersion) !== 0) return false;
+    if (compareVersions(parsed.to, targetVersion) !== 0) return false;
+    return !(typeof asset.size === "number" && typeof setupSize === "number" && asset.size >= setupSize);
+  });
 }
 
 export async function getIgnoredUpdate(): Promise<string | null> {
@@ -153,6 +183,10 @@ export async function checkForUpdates(
 
         let downloadUrl = "";
         let downloadSha256: string | undefined;
+        let updatePackUrl: string | undefined;
+        let updatePackSha256: string | undefined;
+        let updatePackFrom: string | undefined;
+        let updatePackTo: string | undefined;
         if (Array.isArray(rel.assets)) {
           const chosen = pickReleaseAsset(rel.assets, installKind);
           if (chosen?.browser_download_url) {
@@ -161,6 +195,20 @@ export async function checkForUpdates(
           // GitHub reports `sha256:<hex>`; anything else is left unverified.
           if (typeof chosen?.digest === "string" && chosen.digest.toLowerCase().startsWith("sha256:")) {
             downloadSha256 = chosen.digest.slice("sha256:".length).trim();
+          }
+          // Installed builds may update from the differential pack instead: far fewer
+          // bytes than the setup, for the files that actually changed.
+          if (installKind === "installed") {
+            const pack = pickUpdatePack(rel.assets, current, remoteVer, chosen?.size);
+            const info = pack ? parseUpdatePackName(pack.name) : null;
+            if (pack && info) {
+              updatePackUrl = pack.browser_download_url;
+              updatePackFrom = info.from;
+              updatePackTo = info.to;
+              if (typeof pack.digest === "string" && pack.digest.toLowerCase().startsWith("sha256:")) {
+                updatePackSha256 = pack.digest.slice("sha256:".length).trim();
+              }
+            }
           }
         }
 
@@ -172,6 +220,10 @@ export async function checkForUpdates(
           releaseUrl: rel.html_url || `${RELEASES_PAGE}/${tag}`,
           downloadUrl: downloadUrl || rel.html_url,
           downloadSha256,
+          updatePackUrl,
+          updatePackSha256,
+          updatePackFrom,
+          updatePackTo,
           isPrerelease: Boolean(rel.prerelease),
           publishedAt: rel.published_at,
         };

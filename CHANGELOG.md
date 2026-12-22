@@ -7,6 +7,16 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ## [Unreleased]
 
+### Added
+
+- Differential update packs. A release now also ships a small pack holding only the files
+  that changed since the previous one, and an installed build updates from it - verified
+  against the manifest it carries - instead of downloading the whole setup again. When
+  there is no pack for the running version, or anything about it does not check out, the
+  update falls back to the setup exactly as before. The application's modules ship as
+  loose bytecode rather than one archive, which is what makes a code-only fix a small
+  pack instead of a large one.
+
 ### Fixed
 
 - Sources the compiler renames - `.css` to `.vcss_c`, `.xml` to `.vxml_c`, pictures to
