@@ -95,6 +95,31 @@ def test_the_hud_theme_setting_is_the_combo_the_blocks_expect():
     assert parsed["texts"] == {lang: setting[f"text_{lang}"] for lang in ("ru", "es", "tr", "uk")}
 
 
+# Layout containers the stock HUD leaves transparent. Painting one exposes its
+# whole box: #lower_hud became a slab across the bottom of the screen and the
+# top-bar player boxes hung as two dark rectangles. The header comment in the
+# stylesheet mentions these names in prose, so the guard looks for rules.
+SLAB_SELECTORS = [
+    "#lower_hud",
+    "#minimap_container",
+    "#center_with_stats",
+    "#TopBarRadiantPlayersContainer",
+    "#TopBarDirePlayersContainer",
+    "#Main",
+    "#NewPlayerShopConsumables",
+    ".StatBranchCenter",
+]
+
+
+@pytest.mark.parametrize("theme", ACCENTS)
+def test_no_theme_paints_a_layout_container(theme):
+    manifest = hud_theme_manifest()
+    css = (THEME_MOD / "styling.css").read_text(encoding="utf-8")
+    out = process_css_content(css, get_effective_settings(manifest, {"hud_theme": theme}))
+    for selector in SLAB_SELECTORS:
+        assert f"{selector} {{" not in out, selector
+
+
 @pytest.mark.parametrize("theme,accent", ACCENTS.items())
 def test_each_theme_applies_only_its_own_block(theme, accent):
     manifest = hud_theme_manifest()

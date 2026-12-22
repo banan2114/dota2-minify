@@ -1,6 +1,9 @@
 /* Recolors the main HUD panels the shipped mods already touch.
    One mod, three palettes: the hud_theme combo setting in Settings
-   picks which block below is applied. */
+   picks which block below is applied. Layout containers the stock HUD
+   leaves transparent (#lower_hud, the top-bar player boxes, the minimap
+   holder) stay unpainted on purpose - painting them exposes their whole
+   box as a solid slab. */
 /* if:hud_theme==graphite */
 /* g:panorama/styles/hud/dota_hud_stash */
 .Reborn #stash_bg {
@@ -73,12 +76,6 @@ DOTASharedContent#SharedContent {
 #GuideFlyout {
   background-color: #12161d;
 }
-#Main {
-  background-color: #12161d;
-}
-#NewPlayerShopConsumables {
-  background-color: #12161d;
-}
 #SearchBox {
   background-color: #12161d;
 }
@@ -99,21 +96,9 @@ DOTASharedContent#SharedContent {
 .StatBonusDescription {
   color: #d9d9d9;
 }
-.StatBranchCenter {
-  background-color: #12161d;
-}
 
 /* g:panorama/styles/hud/hud_reborn */
 #center_bg {
-  background-color: #12161d;
-}
-#center_with_stats {
-  background-color: #12161d;
-}
-#lower_hud {
-  background-color: #12161d;
-}
-#minimap_container {
   background-color: #12161d;
 }
 #shop_launcher_bg {
@@ -220,12 +205,6 @@ DOTATooltipGold #Contents {
 }
 
 /* g:panorama/styles/hud/dota_hud_top_bar */
-#TopBarDirePlayersContainer {
-  background-color: #12161d;
-}
-#TopBarRadiantPlayersContainer {
-  background-color: #12161d;
-}
 .Reborn.CustomHUDSkin:not(.HIDE_TOP_BAR_BACKGROUND) #HUDSkinTopBarBG {
   background-color: #12161d;
 }
@@ -316,12 +295,6 @@ DOTASharedContent#SharedContent {
 #GuideFlyout {
   background-color: #170f13;
 }
-#Main {
-  background-color: #170f13;
-}
-#NewPlayerShopConsumables {
-  background-color: #170f13;
-}
 #SearchBox {
   background-color: #170f13;
 }
@@ -342,21 +315,9 @@ DOTASharedContent#SharedContent {
 .StatBonusDescription {
   color: #d9d9d9;
 }
-.StatBranchCenter {
-  background-color: #170f13;
-}
 
 /* g:panorama/styles/hud/hud_reborn */
 #center_bg {
-  background-color: #170f13;
-}
-#center_with_stats {
-  background-color: #170f13;
-}
-#lower_hud {
-  background-color: #170f13;
-}
-#minimap_container {
   background-color: #170f13;
 }
 #shop_launcher_bg {
@@ -463,12 +424,6 @@ DOTATooltipGold #Contents {
 }
 
 /* g:panorama/styles/hud/dota_hud_top_bar */
-#TopBarDirePlayersContainer {
-  background-color: #170f13;
-}
-#TopBarRadiantPlayersContainer {
-  background-color: #170f13;
-}
 .Reborn.CustomHUDSkin:not(.HIDE_TOP_BAR_BACKGROUND) #HUDSkinTopBarBG {
   background-color: #170f13;
 }
@@ -559,12 +514,6 @@ DOTASharedContent#SharedContent {
 #GuideFlyout {
   background-color: #0d140e;
 }
-#Main {
-  background-color: #0d140e;
-}
-#NewPlayerShopConsumables {
-  background-color: #0d140e;
-}
 #SearchBox {
   background-color: #0d140e;
 }
@@ -585,21 +534,9 @@ DOTASharedContent#SharedContent {
 .StatBonusDescription {
   color: #d9d9d9;
 }
-.StatBranchCenter {
-  background-color: #0d140e;
-}
 
 /* g:panorama/styles/hud/hud_reborn */
 #center_bg {
-  background-color: #0d140e;
-}
-#center_with_stats {
-  background-color: #0d140e;
-}
-#lower_hud {
-  background-color: #0d140e;
-}
-#minimap_container {
   background-color: #0d140e;
 }
 #shop_launcher_bg {
@@ -706,12 +643,6 @@ DOTATooltipGold #Contents {
 }
 
 /* g:panorama/styles/hud/dota_hud_top_bar */
-#TopBarDirePlayersContainer {
-  background-color: #0d140e;
-}
-#TopBarRadiantPlayersContainer {
-  background-color: #0d140e;
-}
 .Reborn.CustomHUDSkin:not(.HIDE_TOP_BAR_BACKGROUND) #HUDSkinTopBarBG {
   background-color: #0d140e;
 }
