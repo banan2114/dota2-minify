@@ -7,6 +7,8 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ## [Unreleased]
 
+## [3.4.8] - 2026-12-22
+
 ### Added
 
 - HUD Themes: three recolor presets for the main HUD panels - Graphite (blue accent),
