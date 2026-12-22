@@ -7,6 +7,17 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ## [Unreleased]
 
+## [3.4.7] - 2026-12-22
+
+### Fixed
+
+- 3.4.6 does not start at all: it dies in a PyInstaller runtime hook with "No module
+  named 'inspect'" before any window appears. The loose-bytecode split introduced in
+  3.4.6 misclassified every standard-library module built on another drive (C: vs the
+  checkout's D: on the build runners) as an application module and dropped it from the
+  archive. Affected installs cannot update themselves - please download the 3.4.7
+  setup from the releases page instead.
+
 ## [3.4.6] - 2026-12-21
 
 ### Added
