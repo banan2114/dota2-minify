@@ -7,6 +7,8 @@
   export let untickable: boolean = false;
   export let preview: string | null | undefined = undefined;
   export let conflict: boolean = false;
+  /** Tile size chosen in the mods grid; medium is the original card. */
+  export let size: "large" | "medium" | "small" = "medium";
   export let ontoggle: (value: boolean) => void;
   export let onDetails: ((name: string) => void) | undefined = undefined;
 
@@ -37,7 +39,7 @@
 </script>
 
 <div
-  class="mod-card {always ? 'always-mod' : ''} {untickable ? 'untickable-mod' : ''}"
+  class="mod-card size-{size} {always ? 'always-mod' : ''} {untickable ? 'untickable-mod' : ''}"
   class:active={!untickable && (enabled || always)}
   class:conflict
   on:click={handleCardClick}
@@ -96,6 +98,22 @@
 
   .mod-card.active {
     border-color: var(--accent);
+  }
+
+  .mod-card.size-large {
+    height: 150px;
+  }
+
+  .mod-card.size-large .preview-container {
+    height: 100px;
+  }
+
+  .mod-card.size-small {
+    height: 76px;
+  }
+
+  .mod-card.size-small .preview-container {
+    height: 36px;
   }
 
   .mod-card.conflict {

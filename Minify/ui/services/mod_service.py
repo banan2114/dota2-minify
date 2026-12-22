@@ -45,9 +45,12 @@ class ModService:
             always = False
             untickable = False
             display_name = mod
+            category = None
             if os.path.isdir(mod_path):
                 cfg = manifest_utils.get_mod(mod_path)
                 always = bool(cfg.get("always", False))
+                if isinstance(cfg.get("category"), str):
+                    category = cfg["category"]
                 if isinstance(cfg, dict) and cfg.get("name"):
                     display_name = str(cfg["name"])
                 if not conditions.workshop_installed and conditions.is_workshop_required_mod(mod_path, cfg):
@@ -62,6 +65,7 @@ class ModService:
                     "untickable": untickable,
                     "preview": preview,
                     "conflicts": [other for other in conflict_map.get(mod, []) if other in available],
+                    "category": category,
                 }
             )
         return mods_data

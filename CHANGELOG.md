@@ -5,6 +5,14 @@ and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html) 
 line: `VERSION` is what this build calls itself, `COMPAT_VERSION` is the upstream numbering
 that community mods declare support for (see [docs/upstream.md](docs/upstream.md)).
 
+## [Unreleased]
+
+### Added
+
+- The Mods tab can filter by enabled or disabled mods (with counts), sort by name,
+  enabled-first or category, and switch tile size between large, medium and small.
+  The choice is remembered between runs.
+
 ## [3.5.0] - 2026-12-22
 
 ### Removed
