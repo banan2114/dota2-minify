@@ -67,13 +67,20 @@ for _entry in a.pure:
         _relative = os.path.relpath(_path, _app_root) if _path else ".."
     except ValueError:
         _relative = ".."
+    _loose = False
     if _path.endswith(".py") and _relative != "__main__.py" and not _relative.startswith(".." + os.sep):
         _dest = _relative[: -len(".py")] + ".pyc"
         _compiled = os.path.join(SPECPATH, "build", "loose-pyc", _dest)
-        os.makedirs(os.path.dirname(_compiled), exist_ok=True)
-        py_compile.compile(_path, cfile=_compiled, dfile=_relative.replace(os.sep, "/"), doraise=True)
-        _loose_datas.append((_compiled, os.path.dirname(_dest)))
-    else:
+        try:
+            os.makedirs(os.path.dirname(_compiled), exist_ok=True)
+            py_compile.compile(_path, cfile=_compiled, dfile=_relative.replace(os.sep, "/"), doraise=True)
+        except Exception as _error:  # a module that will not compile stays in the PYZ
+            print(f"Loose bytecode skipped for {_entry[0]}: {_error}")
+        else:
+            # COLLECT entries are (dest, source, typecode) triples, like a.datas.
+            _loose_datas.append((_dest, _compiled, "DATA"))
+            _loose = True
+    if not _loose:
         _pyz_modules.append(_entry)
 print(f"Loose bytecode: {len(_loose_datas)} app module(s), {len(_pyz_modules)} stay in the PYZ")
 

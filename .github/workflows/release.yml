@@ -141,7 +141,14 @@ jobs:
         run: uv run python scripts/build.py --skip-pyinstaller --skip-assets
       - name: Freeze the application with PyInstaller
         timeout-minutes: 20
-        run: uv run python scripts/build.py --skip-npm --skip-assets
+        # The tail goes out as error annotations: they are what remains visible
+        # when a freeze fails and nobody can open the step log.
+        run: |
+          uv run python scripts/build.py --skip-npm --skip-assets 2>&1 | Tee-Object -FilePath freeze-output.log
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content freeze-output.log -Tail 40 | ForEach-Object { "::error::$_" }
+            exit $LASTEXITCODE
+          }
       - name: Package release assets
         timeout-minutes: 10
         run: uv run python scripts/build.py --skip-npm --skip-pyinstaller
@@ -368,6 +375,7 @@ jobs:
           path: scripts
       - name: Download update manifest
         if: ${{ inputs.build_installer }}
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: update-manifest
