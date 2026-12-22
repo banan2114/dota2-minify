@@ -7,6 +7,8 @@ that community mods declare support for (see [docs/upstream.md](docs/upstream.md
 
 ## [Unreleased]
 
+## [3.4.6] - 2026-12-21
+
 ### Added
 
 - Differential update packs. A release now also ships a small pack holding only the files
